@@ -14,6 +14,8 @@ final class ThemeMetadata {
         'License' => 'license',
         'Language' => 'language',
         'Text Direction' => 'text_direction',
+        'List Pagination' => 'list_pagination',
+        'Home Data' => 'home_data',
     ];
 
     public static function read(string $styleFile): array {

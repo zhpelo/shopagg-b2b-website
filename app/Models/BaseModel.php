@@ -13,6 +13,10 @@ abstract class BaseModel {
         $this->db = Database::getInstance();
     }
 
+    protected function invalidateReadCache(): void {
+        \App\Core\RequestCache::forgetDatabase($this->db);
+    }
+
     /** 执行查询并返回结果集，失败时记录日志并返回 null */
     private function executeQuery(string $query, array $params = []): ?\SQLite3Result {
         $stmt = $this->db->prepare($query);
@@ -42,6 +46,16 @@ abstract class BaseModel {
         if ($res === null) return null;
         $row = $res->fetchArray(SQLITE3_ASSOC);
         return $row ?: null;
+    }
+
+    protected function fetchPage(string $query, string $countQuery, array $params, int $page, int $perPage, int $maxPerPage = 100): array {
+        $count = $this->fetchOne($countQuery, $params);
+        $pagination = \App\Core\Pagination::metadata((int)($count['total'] ?? 0), $page, $perPage, $maxPerPage);
+        $items = $this->fetchAll($query . ' LIMIT :_page_limit OFFSET :_page_offset', $params + [
+            ':_page_limit' => $pagination['per_page'],
+            ':_page_offset' => ($pagination['page'] - 1) * $pagination['per_page'],
+        ]);
+        return ['items' => $items] + $pagination;
     }
 
     protected function getSqliteType($val): int {

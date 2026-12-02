@@ -31,8 +31,6 @@ abstract class BaseController extends Controller {
      */
     protected array $siteData = [];
     
-    // 缓存的设置数据，用于减少重复查询
-    private static ?array $cachedSettings = null;
 
     /**
      * 构造函数 - 初始化模型和加载网站数据
@@ -51,11 +49,7 @@ abstract class BaseController extends Controller {
      * @return void
      */
     protected function loadSiteData(): void {
-        // 使用静态缓存减少数据库查询
-        if (self::$cachedSettings === null) {
-            self::$cachedSettings = $this->settingModel->getAll();
-        }
-        $settings = self::$cachedSettings;
+        $settings = $this->settingModel->getAll();
         
         // 组织站点基本信息
         $this->siteData['site'] = $this->buildSiteInfo($settings);
@@ -154,6 +148,7 @@ abstract class BaseController extends Controller {
      * @return void
      */
     protected function renderSite(string $view, array $data = []): void {
+        $this->loadSiteData();
         $theme = $this->siteData['site']['theme'];
         
         // 合并网站数据

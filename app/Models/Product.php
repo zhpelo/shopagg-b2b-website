@@ -17,33 +17,68 @@ class Product extends BaseModel {
     ];
 
     public function getList(int $limit = 0, bool $activeOnly = false): array {
-        $query = "SELECT products.*, product_categories.name AS category_name, product_categories.slug AS category_slug
-            FROM products LEFT JOIN product_categories ON product_categories.id = products.category_id";
-        $where = ['products.deleted_at IS NULL'];
-        if ($activeOnly) {
-            $where[] = "products.status = 'active'";
-        }
-        $query .= " WHERE " . implode(' AND ', $where);
-        $query .= " ORDER BY products.id DESC";
+        [$from, $params] = $this->listQuery($activeOnly);
+        $query = $this->listSelect() . $from . ' ORDER BY products.id DESC';
         if ($limit > 0) $query .= " LIMIT $limit";
-        $items = $this->fetchAll($query);
-        return $this->withCovers($items);
+        return $this->withCovers($this->fetchAll($query, $params));
+    }
+
+    public function getPage(int $page = 1, int $perPage = 12, bool $activeOnly = false, ?int $categoryId = null, bool $includeDescendants = false): array {
+        [$from, $params] = $this->listQuery($activeOnly, $categoryId, $includeDescendants);
+        return $this->productPage($from, $params, 'products.id DESC', $page, $perPage);
     }
 
     public function getAdminList(array $filters = []): array {
+        [$from, $params, $order] = $this->adminQuery($filters);
+        return $this->withCovers($this->fetchAll($this->listSelect() . $from . ' ORDER BY ' . $order, $params));
+    }
+
+    public function getAdminPage(array $filters = [], int $page = 1, int $perPage = 20): array {
+        [$from, $params, $order] = $this->adminQuery($filters);
+        return $this->productPage($from, $params, $order, $page, $perPage);
+    }
+
+    private function listSelect(): string {
+        return 'SELECT products.*, product_categories.name AS category_name, product_categories.slug AS category_slug';
+    }
+
+    private function listFrom(): string {
+        return ' FROM products LEFT JOIN product_categories ON product_categories.id = products.category_id WHERE ';
+    }
+
+    private function listQuery(bool $activeOnly, ?int $categoryId = null, bool $includeDescendants = false): array {
+        $where = ['products.deleted_at IS NULL'];
+        $params = [];
+        if ($activeOnly) $where[] = "products.status = 'active'";
+        if ($categoryId !== null) {
+            $where[] = $includeDescendants ? "products.category_id IN (
+                WITH RECURSIVE category_tree(id) AS (
+                    SELECT id FROM product_categories WHERE id = :cid AND type = 'product'
+                    UNION
+                    SELECT child.id FROM product_categories AS child
+                    INNER JOIN category_tree ON child.parent_id = category_tree.id
+                    WHERE child.type = 'product'
+                ) SELECT id FROM category_tree
+            )" : 'products.category_id = :cid';
+            $params[':cid'] = $categoryId;
+        }
+        return [$this->listFrom() . implode(' AND ', $where), $params];
+    }
+
+    private function adminQuery(array $filters): array {
         [$where, $params] = $this->buildAdminWhere($filters);
         $sort = (string)($filters['sort'] ?? '');
         if (!isset(self::ADMIN_SORTS[$sort])) {
             $sort = !empty($filters['trash']) ? 'deleted_desc' : 'latest';
         }
+        return [$this->listFrom() . implode(' AND ', $where), $params, self::ADMIN_SORTS[$sort]];
+    }
 
-        $query = "SELECT products.*, product_categories.name AS category_name, product_categories.slug AS category_slug
-            FROM products
-            LEFT JOIN product_categories ON product_categories.id = products.category_id
-            WHERE " . implode(' AND ', $where) . "
-            ORDER BY " . self::ADMIN_SORTS[$sort];
-
-        return $this->withCovers($this->fetchAll($query, $params));
+    private function productPage(string $from, array $params, string $order, int $page, int $perPage, int $maxPerPage = 100): array {
+        $result = $this->fetchPage($this->listSelect() . $from . ' ORDER BY ' . $order,
+            'SELECT COUNT(*) AS total' . $from, $params, $page, $perPage, $maxPerPage);
+        $result['items'] = $this->withCovers($result['items']);
+        return $result;
     }
 
     public function getAdminCounts(): array {
@@ -142,6 +177,7 @@ class Product extends BaseModel {
     }
 
     public function create(array $data): int {
+        $this->invalidateReadCache();
         $data['slug'] = $this->makeUniqueSlug((string)($data['slug'] ?? ''));
         $stmt = $this->db->prepare("INSERT INTO products (title, slug, summary, content, category_id, status, price_mode, price_range_min, price_range_max, product_type, vendor, tags, images_json, seo_title, seo_keywords, seo_description, created_at, updated_at)
             VALUES (:t, :s, :sum, :c, :cid, :st, :pm, :prmin, :prmax, :pt, :v, :tags, :imgs, :seot, :seok, :seod, :ca, :ua)");
@@ -176,6 +212,7 @@ class Product extends BaseModel {
     }
 
     public function update(int $id, array $data): void {
+        $this->invalidateReadCache();
         $data['slug'] = $this->makeUniqueSlug((string)($data['slug'] ?? ''), $id);
         $stmt = $this->db->prepare("UPDATE products SET title=:t, slug=:s, summary=:sum, content=:c, category_id=:cid, status=:st, price_mode=:pm, price_range_min=:prmin, price_range_max=:prmax, product_type=:pt, vendor=:v, tags=:tags, images_json=:imgs, seo_title=:seot, seo_keywords=:seok, seo_description=:seod, updated_at=:ua WHERE id=:id");
         $stmt->bindValue(':t', $data['title']);
@@ -202,10 +239,12 @@ class Product extends BaseModel {
     }
 
     public function delete(int $id): void {
+        $this->invalidateReadCache();
         $this->softDelete($id);
     }
 
     public function softDelete(int $id): void {
+        $this->invalidateReadCache();
         $stmt = $this->db->prepare("UPDATE products SET deleted_at = :deleted_at, updated_at = :updated_at WHERE id = :id AND deleted_at IS NULL");
         $now = gmdate('c');
         $stmt->bindValue(':deleted_at', $now);
@@ -215,6 +254,7 @@ class Product extends BaseModel {
     }
 
     public function restore(int $id): void {
+        $this->invalidateReadCache();
         $stmt = $this->db->prepare("UPDATE products SET deleted_at = NULL, updated_at = :updated_at WHERE id = :id");
         $stmt->bindValue(':updated_at', gmdate('c'));
         $stmt->bindValue(':id', $id);
@@ -222,6 +262,7 @@ class Product extends BaseModel {
     }
 
     public function permanentDelete(int $id): void {
+        $this->invalidateReadCache();
         $trashed = $this->fetchOne("SELECT id FROM products WHERE id = :id AND deleted_at IS NOT NULL", [':id' => $id]);
         if (!$trashed) {
             return;
@@ -241,6 +282,7 @@ class Product extends BaseModel {
     }
 
     public function updateStatus(int $id, string $status): void {
+        $this->invalidateReadCache();
         if (!in_array($status, ['active', 'inactive', 'draft'], true)) {
             return;
         }
@@ -253,24 +295,28 @@ class Product extends BaseModel {
     }
 
     public function bulkUpdateStatus(array $ids, string $status): void {
+        $this->invalidateReadCache();
         foreach ($this->normalizeIds($ids) as $id) {
             $this->updateStatus($id, $status);
         }
     }
 
     public function bulkSoftDelete(array $ids): void {
+        $this->invalidateReadCache();
         foreach ($this->normalizeIds($ids) as $id) {
             $this->softDelete($id);
         }
     }
 
     public function bulkRestore(array $ids): void {
+        $this->invalidateReadCache();
         foreach ($this->normalizeIds($ids) as $id) {
             $this->restore($id);
         }
     }
 
     public function bulkPermanentDelete(array $ids): void {
+        $this->invalidateReadCache();
         foreach ($this->normalizeIds($ids) as $id) {
             $this->permanentDelete($id);
         }
@@ -281,25 +327,28 @@ class Product extends BaseModel {
     }
 
     public function savePrices(int $productId, array $tiers): void {
-        $delete = $this->db->prepare("DELETE FROM product_prices WHERE product_id = :pid");
-        $delete->bindValue(':pid', $productId);
-        if ($delete->execute() === false) {
-            throw new \RuntimeException('无法清除阶梯价格：' . $this->db->lastErrorMsg());
-        }
-
-        foreach ($tiers as $tier) {
-            $stmt = $this->db->prepare("INSERT INTO product_prices (product_id, min_qty, max_qty, price, currency, created_at)
-                VALUES (:pid, :min, :max, :p, :c, :t)");
-            $stmt->bindValue(':pid', $productId);
-            $stmt->bindValue(':min', (int)$tier['min_qty']);
-            $stmt->bindValue(':max', $tier['max_qty'] ? (int)$tier['max_qty'] : null);
-            $stmt->bindValue(':p', (float)$tier['price']);
-            $stmt->bindValue(':c', 'USD');
-            $stmt->bindValue(':t', gmdate('c'));
-            if ($stmt->execute() === false) {
-                throw new \RuntimeException('无法保存阶梯价格：' . $this->db->lastErrorMsg());
+        $this->invalidateReadCache();
+        \App\Core\Transaction::run($this->db, function () use ($productId, $tiers): void {
+            $delete = $this->db->prepare("DELETE FROM product_prices WHERE product_id = :pid");
+            $delete->bindValue(':pid', $productId);
+            if ($delete->execute() === false) {
+                throw new \RuntimeException('无法清除阶梯价格：' . $this->db->lastErrorMsg());
             }
-        }
+
+            foreach ($tiers as $tier) {
+                $stmt = $this->db->prepare("INSERT INTO product_prices (product_id, min_qty, max_qty, price, currency, created_at)
+                    VALUES (:pid, :min, :max, :p, :c, :t)");
+                $stmt->bindValue(':pid', $productId);
+                $stmt->bindValue(':min', (int)$tier['min_qty']);
+                $stmt->bindValue(':max', $tier['max_qty'] ? (int)$tier['max_qty'] : null);
+                $stmt->bindValue(':p', (float)$tier['price']);
+                $stmt->bindValue(':c', 'USD');
+                $stmt->bindValue(':t', gmdate('c'));
+                if ($stmt->execute() === false) {
+                    throw new \RuntimeException('无法保存阶梯价格：' . $this->db->lastErrorMsg());
+                }
+            }
+        });
     }
 
     public function getSkus(int $productId, bool $includeDeleted = false): array {
@@ -323,6 +372,7 @@ class Product extends BaseModel {
     }
 
     public function saveSkus(int $productId, array $skus): void {
+        $this->invalidateReadCache();
         // A savepoint also works inside an enclosing product/price transaction.
         $savepoint = 'product_skus_' . bin2hex(random_bytes(6));
         if (!$this->db->exec('SAVEPOINT ' . $savepoint)) {
@@ -404,28 +454,10 @@ class Product extends BaseModel {
     }
 
     public function getByCategory(int $categoryId, int $limit = 0, bool $includeDescendants = false): array {
-        $categoryFilter = 'products.category_id = :cid';
-        if ($includeDescendants) {
-            $categoryFilter = "products.category_id IN (
-                WITH RECURSIVE category_tree(id) AS (
-                    SELECT id FROM product_categories WHERE id = :cid AND type = 'product'
-                    UNION
-                    SELECT child.id FROM product_categories AS child
-                    INNER JOIN category_tree ON child.parent_id = category_tree.id
-                    WHERE child.type = 'product'
-                )
-                SELECT id FROM category_tree
-            )";
-        }
-
-        $query = "SELECT products.*, product_categories.name AS category_name, product_categories.slug AS category_slug
-            FROM products
-            LEFT JOIN product_categories ON product_categories.id = products.category_id
-            WHERE $categoryFilter AND products.status = 'active' AND products.deleted_at IS NULL
-            ORDER BY products.id DESC";
+        [$from, $params] = $this->listQuery(true, $categoryId, $includeDescendants);
+        $query = $this->listSelect() . $from . ' ORDER BY products.id DESC';
         if ($limit > 0) $query .= " LIMIT $limit";
-        $items = $this->fetchAll($query, [':cid' => $categoryId]);
-        return $this->withCovers($items);
+        return $this->withCovers($this->fetchAll($query, $params));
     }
 
     public function getLatest(int $limit = 6): array {
@@ -449,68 +481,12 @@ class Product extends BaseModel {
     }
 
     public function searchForSelector(array $filters = []): array {
-        $page = max(1, (int)($filters['page'] ?? 1));
-        $perPage = max(1, min(60, (int)($filters['per_page'] ?? 12)));
-        $offset = ($page - 1) * $perPage;
-
-        $where = ['products.deleted_at IS NULL'];
-        $params = [];
-
-        $search = trim((string)($filters['q'] ?? ''));
-        if ($search !== '') {
-            $where[] = "(products.title LIKE :q OR products.slug LIKE :q OR products.summary LIKE :q OR products.product_type LIKE :q OR products.vendor LIKE :q OR products.tags LIKE :q)";
-            $params[':q'] = '%' . $search . '%';
-        }
-
-        $status = (string)($filters['status'] ?? 'active');
-        if ($status === 'inactive') {
-            $where[] = "products.status IN ('inactive', 'archived')";
-        } elseif (in_array($status, ['active', 'draft', 'archived'], true)) {
-            $where[] = 'products.status = :status';
-            $params[':status'] = $status;
-        }
-
-        $categoryId = (int)($filters['category_id'] ?? 0);
-        if ($categoryId > 0) {
-            $where[] = 'products.category_id = :category_id';
-            $params[':category_id'] = $categoryId;
-        }
-
-        $whereSql = implode(' AND ', $where);
-        $countRow = $this->fetchOne(
-            "SELECT COUNT(*) AS total
-            FROM products
-            LEFT JOIN product_categories ON product_categories.id = products.category_id
-            WHERE $whereSql",
-            $params
-        );
-        $total = (int)($countRow['total'] ?? 0);
-        $totalPages = max(1, (int)ceil($total / $perPage));
-        if ($page > $totalPages) {
-            $page = $totalPages;
-            $offset = ($page - 1) * $perPage;
-        }
-
-        $items = $this->fetchAll(
-            "SELECT products.*, product_categories.name AS category_name, product_categories.slug AS category_slug
-            FROM products
-            LEFT JOIN product_categories ON product_categories.id = products.category_id
-            WHERE $whereSql
-            ORDER BY products.id DESC
-            LIMIT :limit OFFSET :offset",
-            $params + [
-                ':limit' => $perPage,
-                ':offset' => $offset,
-            ]
-        );
-
-        return [
-            'items' => $this->withCovers($items),
-            'total' => $total,
-            'page' => $page,
-            'per_page' => $perPage,
-            'total_pages' => $totalPages,
-        ];
+        // Selector never includes trash and defaults to active, matching its existing API.
+        $filters['trash'] = false;
+        $filters['status'] = $filters['status'] ?? 'active';
+        $filters['sort'] = 'latest';
+        [$from, $params, $order] = $this->adminQuery($filters);
+        return $this->productPage($from, $params, $order, (int)($filters['page'] ?? 1), (int)($filters['per_page'] ?? 12), 60);
     }
 
     private function buildAdminWhere(array $filters): array {

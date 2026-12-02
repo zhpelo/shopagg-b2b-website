@@ -2,6 +2,7 @@
 $contentConfig = $contentConfig ?? [];
 $singular = $contentConfig['singular'] ?? '内容';
 $indexUrl = $contentConfig['index_url'] ?? '/admin/posts';
+$returnPath = $returnPath ?? $indexUrl;
 $createUrl = $contentConfig['create_url'] ?? '/admin/posts/create';
 $editUrl = $contentConfig['edit_url'] ?? '/admin/posts/edit';
 $deleteUrl = $contentConfig['delete_url'] ?? '/admin/posts/delete';
@@ -27,7 +28,7 @@ $countUnit = $contentConfig['count_unit'] ?? '个';
                     <span class="inline-flex h-5 w-5 items-center justify-center mr-2"><i class="fas fa-<?= h($icon) ?>"></i></span>
                     <?= h($contentConfig['index_title'] ?? ($singular . '管理')) ?>
                 </h1>
-                <p class="mt-1 text-sm text-white/80">共有 <?= count($items) ?> <?= h($countUnit) . h($singular) ?></p>
+                <p class="mt-1 text-sm text-white/80">共有 <?= (int)($pagination['total'] ?? count($items)) ?> <?= h($countUnit) . h($singular) ?></p>
             </div>
         </div>
         <div class="header-actions flex flex-wrap items-center gap-3">
@@ -37,7 +38,7 @@ $countUnit = $contentConfig['count_unit'] ?? '个';
                     <span><?= h($categoryManageLabel) ?></span>
                 </a>
             <?php endif; ?>
-            <a href="<?= url($createUrl) ?>" class="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold shadow-sm transition hover:bg-slate-50 <?= h($accentTextClass) ?>">
+            <a href="<?= h(url($createUrl . '?return_to=' . rawurlencode($returnPath))) ?>" class="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold shadow-sm transition hover:bg-slate-50 <?= h($accentTextClass) ?>">
                 <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-plus"></i></span>
                 <span>新建<?= h($singular) ?></span>
             </a>
@@ -51,7 +52,7 @@ $countUnit = $contentConfig['count_unit'] ?? '个';
         <div class="empty-state">
             <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-<?= h($icon) ?>"></i></span>
             <p><?= h($listEmptyText) ?></p>
-            <a href="<?= url($createUrl) ?>" class="mt-4 inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition hover:-translate-y-0.5 <?= h($primaryButtonClass) ?>">
+            <a href="<?= h(url($createUrl . '?return_to=' . rawurlencode($returnPath))) ?>" class="mt-4 inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition hover:-translate-y-0.5 <?= h($primaryButtonClass) ?>">
                 <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-plus"></i></span>
                 <span><?= h($listEmptyAction) ?></span>
             </a>
@@ -133,11 +134,11 @@ $countUnit = $contentConfig['count_unit'] ?? '个';
                                             <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-eye"></i></span>
                                         </a>
                                     <?php endif; ?>
-                                    <a href="<?= url($editUrl . '?id=' . (int)$row['id']) ?>" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
+                                    <a href="<?= h(url($editUrl . '?id=' . (int)$row['id'] . '&return_to=' . rawurlencode($returnPath))) ?>" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
                                         <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-edit"></i></span>
                                         <span>编辑</span>
                                     </a>
-                                    <button type="button" data-post-action="<?= url($deleteUrl) ?>" data-post-payload="<?= h(json_encode(['id' => (int)$row['id']])) ?>" class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-rose-50 text-rose-600 transition hover:bg-rose-100" data-confirm-message="确定要删除该<?= h($singular) ?>吗？此操作不可恢复。">
+                                    <button type="button" data-post-action="<?= url($deleteUrl) ?>" data-post-payload="<?= h(json_encode(['id' => (int)$row['id'], 'return_to' => $returnPath])) ?>" class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-rose-50 text-rose-600 transition hover:bg-rose-100" data-confirm-message="确定要删除该<?= h($singular) ?>吗？此操作不可恢复。">
                                         <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-trash-alt"></i></span>
                                     </button>
                                     <?= plugin_slot('admin.post.row_actions', ['item' => $row, 'content_type' => $contentConfig['type'] ?? 'post']) ?>
@@ -150,3 +151,5 @@ $countUnit = $contentConfig['count_unit'] ?? '个';
         </div>
     </div>
 <?php endif; ?>
+
+<?php require APP_ROOT . '/app/views/admin/partials/pagination.php'; ?>

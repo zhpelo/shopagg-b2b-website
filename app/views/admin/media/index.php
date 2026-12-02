@@ -100,6 +100,10 @@ $renderTree = static function (array $nodes) use (&$renderTree, $buildMediaUrl):
             <p class="mt-2 max-w-3xl text-sm text-white/80">你可以在这里管理和浏览你的媒体文件，包括图片、视频和其他文件类型。</p>
         </div>
         <div class="header-actions">
+            <button type="button" data-post-action="<?= url('/admin/media/reindex') ?>" class="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-sky-700 shadow-sm transition hover:bg-sky-50" title="同步通过 FTP 或其他工具添加、修改或删除的文件">
+                <i class="fas fa-sync text-xs"></i>
+                <span>同步外部文件</span>
+            </button>
             <a href="<?= url('/admin/media') ?>" class="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-sky-700 shadow-sm transition hover:bg-sky-50">
                 <i class="fas fa-home text-xs"></i>
                 <span>返回根目录</span>

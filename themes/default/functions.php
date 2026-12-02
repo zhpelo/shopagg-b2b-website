@@ -318,58 +318,47 @@ if (!function_exists('default_theme_schema_graph')) {
 // 优先获取有首图的产品，不足时补充最新产品
 if (!function_exists('get_carousel_products')) {
     function get_carousel_products(int $limit = 3, string $sliderSlug = 'home-hero'): array {
-        static $cache = null; // 简单静态缓存，避免重复查询
-        static $cacheKey = '';
-        $requestedKey = $sliderSlug . ':' . $limit;
+        return \App\Core\RequestCache::database(\App\Core\Database::getInstance(), 'carousel:' . json_encode([$limit, $sliderSlug]), static function () use ($limit, $sliderSlug): array {
+            // 首先尝试从新的轮播图系统获取
+            $sliderItems = get_slider_items($sliderSlug);
+            if (!empty($sliderItems)) {
+                return $sliderItems;
+            }
 
-        if ($cache !== null && $cacheKey === $requestedKey) {
-            return $cache;
-        }
+            // 回退到旧的产品轮播逻辑
+            $featuredProducts = get_products(['limit' => $limit, 'featured' => true]);
 
-        // 首先尝试从新的轮播图系统获取
-        $sliderItems = get_slider_items($sliderSlug);
-        if (!empty($sliderItems)) {
-            $cacheKey = $requestedKey;
-            $cache = $sliderItems;
-            return $sliderItems;
-        }
+            // 2. 如果不够数量，补充最新产品（排除已选中的产品）
+            if (count($featuredProducts) < $limit) {
+                $remaining = $limit - count($featuredProducts);
+                $excludeIds = array_column($featuredProducts, 'id');
 
-        // 回退到旧的产品轮播逻辑
-        $featuredProducts = get_products(['limit' => $limit, 'featured' => true]);
+                $latestProducts = get_products(['limit' => $remaining + 10]); // 多取一些用于过滤
 
-        // 2. 如果不够数量，补充最新产品（排除已选中的产品）
-        if (count($featuredProducts) < $limit) {
-            $remaining = $limit - count($featuredProducts);
-            $excludeIds = array_column($featuredProducts, 'id');
-
-            $latestProducts = get_products(['limit' => $remaining + 10]); // 多取一些用于过滤
-
-            foreach ($latestProducts as $product) {
-                if (count($featuredProducts) >= $limit) break;
-                if (!in_array($product['id'], $excludeIds)) {
-                    $featuredProducts[] = $product;
+                foreach ($latestProducts as $product) {
+                    if (count($featuredProducts) >= $limit) break;
+                    if (!in_array($product['id'], $excludeIds)) {
+                        $featuredProducts[] = $product;
+                    }
                 }
             }
-        }
 
-        // 3. 确保不超过限制数量
-        $featuredProducts = array_slice($featuredProducts, 0, $limit);
+            // 3. 确保不超过限制数量
+            $featuredProducts = array_slice($featuredProducts, 0, $limit);
 
-        // 4. 格式化数据为轮播所需结构
-        $carouselProducts = [];
-        foreach ($featuredProducts as $product) {
-            $carouselProducts[] = [
-                'id' => $product['id'],
-                'title' => $product['title'],
-                'summary' => $product['summary'],
-                'url' => url('/product/' . $product['slug']),
-                'image' => $product['cover'],
-            ];
-        }
-
-        $cacheKey = $requestedKey;
-        $cache = $carouselProducts;
-        return $carouselProducts;
+            // 4. 格式化数据为轮播所需结构
+            $carouselProducts = [];
+            foreach ($featuredProducts as $product) {
+                $carouselProducts[] = [
+                    'id' => $product['id'],
+                    'title' => $product['title'],
+                    'summary' => $product['summary'],
+                    'url' => url('/product/' . $product['slug']),
+                    'image' => $product['cover'],
+                ];
+            }
+            return $carouselProducts;
+        });
     }
 }
 
@@ -380,31 +369,33 @@ if (!function_exists('get_carousel_products')) {
  */
 if (!function_exists('get_slider_items')) {
     function get_slider_items(string $sliderSlug): array {
-        try {
-            $sliderModel = new \App\Models\Slider();
-            $slider = $sliderModel->getBySlugWithItems($sliderSlug);
+        return \App\Core\RequestCache::database(\App\Core\Database::getInstance(), 'slider:' . $sliderSlug, static function () use ($sliderSlug): array {
+            try {
+                $sliderModel = new \App\Models\Slider();
+                $slider = $sliderModel->getBySlugWithItems($sliderSlug);
 
-            if (!$slider || $slider['status'] !== 'active') {
+                if (!$slider || $slider['status'] !== 'active') {
+                    return [];
+                }
+
+                $items = [];
+                foreach ($slider['items'] as $item) {
+                    $items[] = [
+                        'id' => $item['id'],
+                        'title' => $item['title'],
+                        'subtitle' => $item['subtitle'],
+                        'url' => $item['link_url'] ?: '#',
+                        'link_text' => $item['link_text'] ?: 'View Details',
+                        'image' => $item['image'],
+                    ];
+                }
+
+                return $items;
+            } catch (\Exception $e) {
+                // 如果发生错误，返回空数组
                 return [];
             }
-
-            $items = [];
-            foreach ($slider['items'] as $item) {
-                $items[] = [
-                    'id' => $item['id'],
-                    'title' => $item['title'],
-                    'subtitle' => $item['subtitle'],
-                    'url' => $item['link_url'] ?: '#',
-                    'link_text' => $item['link_text'] ?: 'View Details',
-                    'image' => $item['image'],
-                ];
-            }
-
-            return $items;
-        } catch (\Exception $e) {
-            // 如果发生错误，返回空数组
-            return [];
-        }
+        });
     }
 }
 
@@ -415,53 +406,46 @@ if (!function_exists('get_slider_items')) {
  */
 if (!function_exists('get_menu_items')) {
     function get_menu_items(string $menuSlug = 'main-nav'): array {
-        static $cache = [];
+        return \App\Core\RequestCache::database(\App\Core\Database::getInstance(), 'menu:' . $menuSlug, static function () use ($menuSlug): array {
+            try {
+                $menuModel = new \App\Models\Menu();
+                $menu = $menuModel->getBySlugWithItems($menuSlug, true);
 
-        if (isset($cache[$menuSlug])) {
-            return $cache[$menuSlug];
-        }
+                if (!$menu || $menu['status'] !== 'active') {
+                    return [];
+                }
 
-        try {
-            $menuModel = new \App\Models\Menu();
-            $menu = $menuModel->getBySlugWithItems($menuSlug, true);
+                $items = $menu['items'] ?? [];
 
-            if (!$menu || $menu['status'] !== 'active') {
-                $cache[$menuSlug] = [];
+                // 格式化菜单项
+                $formatItems = function($items) use (&$formatItems) {
+                    $result = [];
+                    foreach ($items as $item) {
+                        $formatted = [
+                            'id' => $item['id'],
+                            'title' => $item['title'],
+                            'url' => $item['url'],
+                            'target' => $item['target'] ?? '_self',
+                            'css_class' => $item['css_class'] ?? '',
+                            'children' => []
+                        ];
+
+                        if (!empty($item['children'])) {
+                            $formatted['children'] = $formatItems($item['children']);
+                        }
+
+                        $result[] = $formatted;
+                    }
+                    return $result;
+                };
+
+                $formattedItems = $formatItems($items);
+                return $formattedItems;
+
+            } catch (\Exception $e) {
                 return [];
             }
-
-            $items = $menu['items'] ?? [];
-
-            // 格式化菜单项
-            $formatItems = function($items) use (&$formatItems) {
-                $result = [];
-                foreach ($items as $item) {
-                    $formatted = [
-                        'id' => $item['id'],
-                        'title' => $item['title'],
-                        'url' => $item['url'],
-                        'target' => $item['target'] ?? '_self',
-                        'css_class' => $item['css_class'] ?? '',
-                        'children' => []
-                    ];
-
-                    if (!empty($item['children'])) {
-                        $formatted['children'] = $formatItems($item['children']);
-                    }
-
-                    $result[] = $formatted;
-                }
-                return $result;
-            };
-
-            $formattedItems = $formatItems($items);
-            $cache[$menuSlug] = $formattedItems;
-            return $formattedItems;
-
-        } catch (\Exception $e) {
-            $cache[$menuSlug] = [];
-            return [];
-        }
+        });
     }
 }
 

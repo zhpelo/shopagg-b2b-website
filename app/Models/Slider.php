@@ -18,6 +18,21 @@ class Slider {
         $this->db = Database::getInstance();
     }
 
+    public function saveWithItems(array $data, array $items, ?int $id = null): int {
+        return \App\Core\Transaction::run($this->db, function () use ($data, $items, $id): int {
+            if ($id === null) {
+                $id = $this->create($data);
+            } else {
+                $this->update($id, $data);
+                $this->deleteAllItems($id);
+            }
+            foreach ($items as $item) {
+                $this->addItem($id, $item);
+            }
+            return $id;
+        });
+    }
+
     /**
      * 获取所有轮播图区块
      */
@@ -30,9 +45,19 @@ class Slider {
         return $sliders;
     }
 
-    /**
-     * 根据ID获取轮播图区块
-     */
+    /** List counts use the same active-item rule as getItems(), in one query. */
+    public function getAllWithItemCounts(): array {
+        $result = $this->db->query("SELECT sliders.*, COALESCE(counts.item_count, 0) AS item_count
+            FROM sliders
+            LEFT JOIN (SELECT slider_id, COUNT(*) AS item_count FROM slider_items
+                WHERE status = 'active' GROUP BY slider_id) AS counts ON counts.slider_id = sliders.id
+            ORDER BY sliders.sort_order ASC, sliders.id DESC");
+        $items = [];
+        while ($row = $result->fetchArray(SQLITE3_ASSOC)) $items[] = $row;
+        return $items;
+    }
+
+    /** 根据 ID 获取轮播图区块。 */
     public function getById(int $id): ?array {
         $stmt = $this->db->prepare("SELECT * FROM sliders WHERE id = :id");
         $stmt->bindValue(':id', $id, SQLITE3_INTEGER);
@@ -94,6 +119,7 @@ class Slider {
      * 创建轮播图区块
      */
     public function create(array $data): int {
+        \App\Core\RequestCache::forgetDatabase($this->db);
         $data['slug'] = ensure_unique_slug($this->db, 'sliders', (string)($data['slug'] ?? ''));
         $stmt = $this->db->prepare("INSERT INTO sliders (name, slug, description, status, sort_order) VALUES (:name, :slug, :description, :status, :sort_order)");
         $stmt->bindValue(':name', $data['name'], SQLITE3_TEXT);
@@ -116,6 +142,7 @@ class Slider {
      * 更新轮播图区块
      */
     public function update(int $id, array $data): void {
+        \App\Core\RequestCache::forgetDatabase($this->db);
         $data['slug'] = ensure_unique_slug($this->db, 'sliders', (string)($data['slug'] ?? ''), $id);
         $stmt = $this->db->prepare("UPDATE sliders SET name = :name, slug = :slug, description = :description, status = :status, sort_order = :sort_order, updated_at = CURRENT_TIMESTAMP WHERE id = :id");
         $stmt->bindValue(':id', $id, SQLITE3_INTEGER);
@@ -133,15 +160,19 @@ class Slider {
      * 删除轮播图区块（关联的图片项会自动删除）
      */
     public function delete(int $id): void {
+        \App\Core\RequestCache::forgetDatabase($this->db);
         $stmt = $this->db->prepare("DELETE FROM sliders WHERE id = :id");
         $stmt->bindValue(':id', $id, SQLITE3_INTEGER);
-        $stmt->execute();
+        if ($stmt->execute() === false) {
+            throw new \RuntimeException('保存轮播图数据失败：' . $this->db->lastErrorMsg());
+        }
     }
 
     /**
      * 添加轮播图片项
      */
     public function addItem(int $sliderId, array $data): int {
+        \App\Core\RequestCache::forgetDatabase($this->db);
         $stmt = $this->db->prepare("INSERT INTO slider_items (slider_id, image, title, subtitle, link_url, link_text, sort_order, status) VALUES (:slider_id, :image, :title, :subtitle, :link_url, :link_text, :sort_order, :status)");
         $stmt->bindValue(':slider_id', $sliderId, SQLITE3_INTEGER);
         $stmt->bindValue(':image', $data['image'], SQLITE3_TEXT);
@@ -151,7 +182,9 @@ class Slider {
         $stmt->bindValue(':link_text', $data['link_text'] ?? 'View Details', SQLITE3_TEXT);
         $stmt->bindValue(':sort_order', $data['sort_order'] ?? 0, SQLITE3_INTEGER);
         $stmt->bindValue(':status', $data['status'] ?? 'active', SQLITE3_TEXT);
-        $stmt->execute();
+        if ($stmt->execute() === false) {
+            throw new \RuntimeException('保存轮播图数据失败：' . $this->db->lastErrorMsg());
+        }
         return $this->db->lastInsertRowID();
     }
 
@@ -159,6 +192,7 @@ class Slider {
      * 更新轮播图片项
      */
     public function updateItem(int $itemId, array $data): void {
+        \App\Core\RequestCache::forgetDatabase($this->db);
         $stmt = $this->db->prepare("UPDATE slider_items SET image = :image, title = :title, subtitle = :subtitle, link_url = :link_url, link_text = :link_text, sort_order = :sort_order, status = :status, updated_at = CURRENT_TIMESTAMP WHERE id = :id");
         $stmt->bindValue(':id', $itemId, SQLITE3_INTEGER);
         $stmt->bindValue(':image', $data['image'], SQLITE3_TEXT);
@@ -168,25 +202,33 @@ class Slider {
         $stmt->bindValue(':link_text', $data['link_text'] ?? 'View Details', SQLITE3_TEXT);
         $stmt->bindValue(':sort_order', $data['sort_order'] ?? 0, SQLITE3_INTEGER);
         $stmt->bindValue(':status', $data['status'] ?? 'active', SQLITE3_TEXT);
-        $stmt->execute();
+        if ($stmt->execute() === false) {
+            throw new \RuntimeException('保存轮播图数据失败：' . $this->db->lastErrorMsg());
+        }
     }
 
     /**
      * 删除轮播图片项
      */
     public function deleteItem(int $itemId): void {
+        \App\Core\RequestCache::forgetDatabase($this->db);
         $stmt = $this->db->prepare("DELETE FROM slider_items WHERE id = :id");
         $stmt->bindValue(':id', $itemId, SQLITE3_INTEGER);
-        $stmt->execute();
+        if ($stmt->execute() === false) {
+            throw new \RuntimeException('保存轮播图数据失败：' . $this->db->lastErrorMsg());
+        }
     }
 
     /**
      * 删除轮播图的所有图片项
      */
     public function deleteAllItems(int $sliderId): void {
+        \App\Core\RequestCache::forgetDatabase($this->db);
         $stmt = $this->db->prepare("DELETE FROM slider_items WHERE slider_id = :slider_id");
         $stmt->bindValue(':slider_id', $sliderId, SQLITE3_INTEGER);
-        $stmt->execute();
+        if ($stmt->execute() === false) {
+            throw new \RuntimeException('保存轮播图数据失败：' . $this->db->lastErrorMsg());
+        }
     }
 
     /**

@@ -32,21 +32,21 @@ use SQLite3;
 class AdminController extends Controller {
 
     // 数据库实例
-    private SQLite3 $db;
+    private ?SQLite3 $db = null;
     
-    // 模型实例 - 缓存以减少创建开销
-    private Setting $settingModel;
-    private Product $productModel;
-    private Category $categoryModel;
-    private PostModel $postModel;
-    private Inquiry $inquiryModel;
-    private Message $messageModel;
-    private User $userModel;
-    private MediaManager $mediaManager;
-    private Updater $updater;
-    private Slider $sliderModel;
-    private Menu $menuModel;
-    private AppStoreThemeInstall $appStoreThemeInstallModel;
+    // 模型和服务按需创建，并在当前控制器内复用
+    private ?Setting $settingModel = null;
+    private ?Product $productModel = null;
+    private ?Category $categoryModel = null;
+    private ?PostModel $postModel = null;
+    private ?Inquiry $inquiryModel = null;
+    private ?Message $messageModel = null;
+    private ?User $userModel = null;
+    private ?MediaManager $mediaManager = null;
+    private ?Updater $updater = null;
+    private ?Slider $sliderModel = null;
+    private ?Menu $menuModel = null;
+    private ?AppStoreThemeInstall $appStoreThemeInstallModel = null;
 
     private const THEME_REQUIRED_FILES = [
         'header.php',
@@ -69,27 +69,61 @@ class AdminController extends Controller {
         'style.css',
     ];
 
-    /**
-     * 构造函数 - 初始化模型和执行认证检查
-     */
+    /** Authenticate before initializing any optional models or filesystem services. */
     public function __construct() {
-        // 初始化数据库和所有模型
-        $this->db = Database::getInstance();
-        $this->settingModel = new Setting();
-        $this->productModel = new Product();
-        $this->categoryModel = new Category();
-        $this->postModel = new PostModel();
-        $this->inquiryModel = new Inquiry();
-        $this->messageModel = new Message();
-        $this->userModel = new User();
-        $this->mediaManager = new MediaManager();
-        $this->updater = new Updater();
-        $this->sliderModel = new Slider();
-        $this->menuModel = new Menu();
-        $this->appStoreThemeInstallModel = new AppStoreThemeInstall();
-        
-        // 执行认证和授权检查
         $this->performAuthChecks();
+    }
+
+    private function db(): SQLite3 {
+        return $this->db ??= Database::getInstance();
+    }
+
+    private function settingModel(): Setting {
+        return $this->settingModel ??= new Setting();
+    }
+
+    private function productModel(): Product {
+        return $this->productModel ??= new Product();
+    }
+
+    private function categoryModel(): Category {
+        return $this->categoryModel ??= new Category();
+    }
+
+    private function postModel(): PostModel {
+        return $this->postModel ??= new PostModel();
+    }
+
+    private function inquiryModel(): Inquiry {
+        return $this->inquiryModel ??= new Inquiry();
+    }
+
+    private function messageModel(): Message {
+        return $this->messageModel ??= new Message();
+    }
+
+    private function userModel(): User {
+        return $this->userModel ??= new User();
+    }
+
+    private function mediaManager(): MediaManager {
+        return $this->mediaManager ??= new MediaManager();
+    }
+
+    private function updater(): Updater {
+        return $this->updater ??= new Updater();
+    }
+
+    private function sliderModel(): Slider {
+        return $this->sliderModel ??= new Slider();
+    }
+
+    private function menuModel(): Menu {
+        return $this->menuModel ??= new Menu();
+    }
+
+    private function appStoreThemeInstallModel(): AppStoreThemeInstall {
+        return $this->appStoreThemeInstallModel ??= new AppStoreThemeInstall();
     }
 
     /**
@@ -136,7 +170,7 @@ class AdminController extends Controller {
         $password = (string)$_POST['password'];
         
         // 查询用户
-        $user = $this->userModel->getByUsername($username);
+        $user = $this->userModel()->getByUsername($username);
         
         // 验证密码
         if ($user && password_verify($password, $user['password_hash'])) {
@@ -164,7 +198,7 @@ class AdminController extends Controller {
     // --- Dashboard & Settings ---
     public function dashboard(): void {
         // 一次查询获取全部基础统计，减少 DB 往返
-        $row = $this->db->querySingle(
+        $row = $this->db()->querySingle(
             "SELECT
                 (SELECT COUNT(*) FROM products WHERE deleted_at IS NULL) AS products,
                 (SELECT COUNT(*) FROM products WHERE status = 'active' AND deleted_at IS NULL) AS active_products,
@@ -190,7 +224,7 @@ class AdminController extends Controller {
         $monthEnd = date('Y-m-t');
 
         // 今日：一次查询取留言/询单两列
-        $stmt = $this->db->prepare("SELECT
+        $stmt = $this->db()->prepare("SELECT
             (SELECT COUNT(*) FROM messages WHERE DATE(created_at) = :d) AS m,
             (SELECT COUNT(*) FROM inquiries WHERE DATE(created_at) = :d) AS i");
         $stmt->bindValue(':d', $today, SQLITE3_TEXT);
@@ -199,10 +233,10 @@ class AdminController extends Controller {
         $counts['today_inquiries'] = (int)($r[1] ?? 0);
 
         // 本周、本月：按区间各一次查询
-        $counts['week_messages'] = (int)$this->db->querySingle("SELECT COUNT(*) FROM messages WHERE DATE(created_at) >= '$weekStart' AND DATE(created_at) <= '$weekEnd'");
-        $counts['week_inquiries'] = (int)$this->db->querySingle("SELECT COUNT(*) FROM inquiries WHERE DATE(created_at) >= '$weekStart' AND DATE(created_at) <= '$weekEnd'");
-        $counts['month_messages'] = (int)$this->db->querySingle("SELECT COUNT(*) FROM messages WHERE DATE(created_at) >= '$monthStart' AND DATE(created_at) <= '$monthEnd'");
-        $counts['month_inquiries'] = (int)$this->db->querySingle("SELECT COUNT(*) FROM inquiries WHERE DATE(created_at) >= '$monthStart' AND DATE(created_at) <= '$monthEnd'");
+        $counts['week_messages'] = (int)$this->db()->querySingle("SELECT COUNT(*) FROM messages WHERE DATE(created_at) >= '$weekStart' AND DATE(created_at) <= '$weekEnd'");
+        $counts['week_inquiries'] = (int)$this->db()->querySingle("SELECT COUNT(*) FROM inquiries WHERE DATE(created_at) >= '$weekStart' AND DATE(created_at) <= '$weekEnd'");
+        $counts['month_messages'] = (int)$this->db()->querySingle("SELECT COUNT(*) FROM messages WHERE DATE(created_at) >= '$monthStart' AND DATE(created_at) <= '$monthEnd'");
+        $counts['month_inquiries'] = (int)$this->db()->querySingle("SELECT COUNT(*) FROM inquiries WHERE DATE(created_at) >= '$monthStart' AND DATE(created_at) <= '$monthEnd'");
 
         // 最近30天：两次 GROUP BY 替代 60 次单日查询
         $counts['recent_messages'] = $this->dashboardDailyCounts('messages', 30);
@@ -219,7 +253,7 @@ class AdminController extends Controller {
         if ($table !== 'messages' && $table !== 'inquiries') {
             return array_fill(0, $days, 0);
         }
-        $stmt = $this->db->prepare("SELECT DATE(created_at) AS d, COUNT(*) AS c FROM $table WHERE created_at >= DATE('now', :offset) GROUP BY d");
+        $stmt = $this->db()->prepare("SELECT DATE(created_at) AS d, COUNT(*) AS c FROM $table WHERE created_at >= DATE('now', :offset) GROUP BY d");
         $stmt->bindValue(':offset', "-$days days", SQLITE3_TEXT);
         $res = $stmt->execute();
         $byDate = [];
@@ -284,36 +318,27 @@ class AdminController extends Controller {
         if ($tab === 'custom' && AuthManager::getUserRole() !== 'admin') {
             $this->redirect('/admin');
         }
-        $settings = $this->settingModel->getAll();
+        $settings = $this->settingModel()->getAll();
 
-        $availableThemes = array_map(
-            static fn(array $theme): string => $theme['slug'],
-            $this->getInstalledThemes(true)
-        );
-        if (empty($availableThemes)) {
-            $availableThemes = ['default'];
-        }
-
-        $theme = $settings['theme'] ?? 'default';
-        if (!in_array($theme, $availableThemes)) $theme = $availableThemes[0];
-
-        $translateLanguageOptions = get_google_translate_admin_language_options();
-        $supportedTranslateCodes = array_keys(get_google_translate_supported_languages());
-
-        $selectedTranslateLanguages = json_decode($settings['translate_languages'] ?? '[]', true);
-        if (!is_array($selectedTranslateLanguages) || empty($selectedTranslateLanguages)) {
-            $selectedTranslateLanguages = get_google_translate_default_language_codes();
-        }
-        $selectedTranslateLanguages = array_values(array_intersect($selectedTranslateLanguages, $supportedTranslateCodes));
-        if (!in_array('en', $selectedTranslateLanguages, true)) {
-            array_unshift($selectedTranslateLanguages, 'en');
+        $translateLanguageOptions = [];
+        $selectedTranslateLanguages = [];
+        if ($tab === 'translate') {
+            $translateLanguageOptions = get_google_translate_admin_language_options();
+            $supportedTranslateCodes = array_keys(get_google_translate_supported_languages());
+            $selectedTranslateLanguages = json_decode($settings['translate_languages'] ?? '[]', true);
+            if (!is_array($selectedTranslateLanguages) || empty($selectedTranslateLanguages)) {
+                $selectedTranslateLanguages = get_google_translate_default_language_codes();
+            }
+            $selectedTranslateLanguages = array_values(array_intersect($selectedTranslateLanguages, $supportedTranslateCodes));
+            if (!in_array('en', $selectedTranslateLanguages, true)) {
+                array_unshift($selectedTranslateLanguages, 'en');
+            }
         }
 
         $data = [
             'settings' => $settings,
             'tab' => $tab,
             'settings_page_title' => $this->settingsTitle($tab),
-            'available_themes' => $availableThemes,
             'settings_form_action' => $this->settingsPath($tab),
             'settings_section_view' => $tab === 'company' ? 'company-profile' : $tab,
             'translateLanguageOptions' => $translateLanguageOptions,
@@ -335,9 +360,7 @@ class AdminController extends Controller {
             $_POST['site_currency'] = normalize_currency_code((string)($_POST['site_currency'] ?? ''), 'USD');
         }
         
-        if ($tab === 'company') {
-            $this->saveCompanyMediaSettings();
-        }
+        $values = $tab === 'company' ? $this->getCompanyMediaSettings() : [];
 
         if ($tab === 'translate') {
             $enabled = ($_POST['translate_enabled'] ?? '0') === '1' ? '1' : '0';
@@ -354,9 +377,11 @@ class AdminController extends Controller {
                 array_unshift($languages, 'en');
             }
 
-            $this->settingModel->set('translate_enabled', $enabled);
-            $this->settingModel->set('translate_auto_browser', $autoBrowser);
-            $this->settingModel->set('translate_languages', json_encode($languages, JSON_UNESCAPED_UNICODE));
+            $this->settingModel()->setMany([
+                'translate_enabled' => $enabled,
+                'translate_auto_browser' => $autoBrowser,
+                'translate_languages' => json_encode($languages, JSON_UNESCAPED_UNICODE),
+            ]);
 
             $this->redirect($this->settingsPath('translate'));
             return;
@@ -383,13 +408,14 @@ class AdminController extends Controller {
         $keys = $groups[$tab] ?? [];
         foreach ($keys as $k) {
             if (isset($_POST[$k])) {
-                $this->settingModel->set($k, is_array($_POST[$k]) ? json_encode($_POST[$k]) : trim((string)$_POST[$k]));
+                $values[$k] = is_array($_POST[$k]) ? json_encode($_POST[$k]) : trim((string)$_POST[$k]);
             }
         }
+        $this->settingModel()->setMany($values);
         $this->redirect($this->settingsPath($tab));
     }
 
-    private function saveCompanyMediaSettings(): void {
+    private function getCompanyMediaSettings(): array {
         $showImgs = is_array($_POST['show_img'] ?? null) ? $_POST['show_img'] : [];
         $showTitles = is_array($_POST['show_title'] ?? null) ? $_POST['show_title'] : [];
         $showData = [];
@@ -399,7 +425,6 @@ class AdminController extends Controller {
                 $showData[] = ['img' => $img, 'title' => trim((string)($showTitles[$idx] ?? ''))];
             }
         }
-        $this->settingModel->set('company_show_json', json_encode($showData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
         $certImgs = is_array($_POST['cert_img'] ?? null) ? $_POST['cert_img'] : [];
         $certTitles = is_array($_POST['cert_title'] ?? null) ? $_POST['cert_title'] : [];
@@ -410,18 +435,23 @@ class AdminController extends Controller {
                 $certData[] = ['img' => $img, 'title' => trim((string)($certTitles[$idx] ?? ''))];
             }
         }
-        $this->settingModel->set('company_certificates_json', json_encode($certData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        return [
+            'company_show_json' => json_encode($showData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'company_certificates_json' => json_encode($certData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        ];
     }
 
     // --- Products ---
     public function productList(): void {
         $filters = $this->getProductListFilters();
-        $products = $this->productModel->getAdminList($filters);
-        $categories = $this->categoryModel->getFlatTree('product');
-        $counts = $this->productModel->getAdminCounts();
+        $pagination = $this->productModel()->getAdminPage($filters, (int)($_GET['page'] ?? 1), (int)($_GET['per_page'] ?? 20));
+        $products = $pagination['items'];
+        $categories = $this->categoryModel()->getFlatTree('product');
+        $counts = $this->productModel()->getAdminCounts();
 
         $this->renderAdmin('产品管理', $this->renderView('admin/products/index', [
             'products' => $products,
+            'pagination' => $pagination,
             'categories' => $categories,
             'filters' => $filters,
             'counts' => $counts,
@@ -436,10 +466,10 @@ class AdminController extends Controller {
                 'id' => (int)($category['id'] ?? 0),
                 'name' => (string)($category['display_name'] ?? $category['name'] ?? ''),
             ];
-        }, $this->categoryModel->getFlatTree('product'));
+        }, $this->categoryModel()->getFlatTree('product'));
 
         if (!empty($ids)) {
-            $items = $this->productModel->getByIds($ids, false);
+            $items = $this->productModel()->getByIds($ids, false);
             $this->json([
                 'success' => true,
                 'products' => $this->formatProductSelectorItems($items),
@@ -453,7 +483,7 @@ class AdminController extends Controller {
             ]);
         }
 
-        $result = $this->productModel->searchForSelector([
+        $result = $this->productModel()->searchForSelector([
             'q' => trim((string)($_GET['q'] ?? '')),
             'status' => trim((string)($_GET['status'] ?? 'active')),
             'category_id' => (int)($_GET['category_id'] ?? 0),
@@ -510,9 +540,10 @@ class AdminController extends Controller {
     }
 
     public function productCreate(): void {
-        $categories = $this->categoryModel->getFlatTree('product');
+        $categories = $this->categoryModel()->getFlatTree('product');
         $this->renderAdmin('新建产品', $this->renderView('admin/products/form', [
             'action' => '/admin/products/create',
+            'returnPath' => $this->getProductReturnPath(),
             'categories' => $categories,
             'siteCurrency' => $this->getSiteCurrency(),
         ]));
@@ -520,24 +551,22 @@ class AdminController extends Controller {
 
     public function productStore(): void {
         csrf_check();
-        $data = $this->getProductFormData();
-        $productId = $this->productModel->create($data);
-        $this->handleProductPricing($productId, (string)$data['price_mode']);
-        plugin_event('product.saved', ['id' => $productId, 'operation' => 'created', 'data' => $data]);
-        $this->redirect('/admin/products');
+        $id = $this->saveProduct();
+        $this->redirect(\App\Core\AdminForm::savedPath('/admin/products', '/admin/products/edit', $id, $_POST + $_GET));
     }
 
     public function productEdit(): void {
         $id = (int)($_GET['id'] ?? 0);
-        $product = $this->productModel->getById($id);
+        $product = $this->productModel()->getById($id);
         if (!$product) $this->redirect('/admin/products');
         
-        $categories = $this->categoryModel->getFlatTree('product');
-        $prices = $this->productModel->getPrices($id);
-        $skus = $this->productModel->getSkus($id);
+        $categories = $this->categoryModel()->getFlatTree('product');
+        $prices = $this->productModel()->getPrices($id);
+        $skus = $this->productModel()->getSkus($id);
         
         $this->renderAdmin('编辑产品', $this->renderView('admin/products/form', [
             'action' => '/admin/products/edit?id=' . $id,
+            'returnPath' => $this->getProductReturnPath(),
             'product' => $product,
             'categories' => $categories,
             'prices' => $prices,
@@ -549,23 +578,20 @@ class AdminController extends Controller {
     public function productUpdate(): void {
         csrf_check();
         $id = (int)($_GET['id'] ?? 0);
-        $product = $this->productModel->getById($id);
+        $product = $this->productModel()->getById($id);
         if (!$product) {
             $this->redirect('/admin/products');
         }
 
-        $data = $this->getProductFormData($product);
-        $this->productModel->update($id, $data);
-        $this->handleProductPricing($id, (string)$data['price_mode']);
-        plugin_event('product.saved', ['id' => $id, 'operation' => 'updated', 'data' => $data]);
-        $this->redirect('/admin/products');
+        $this->saveProduct($product);
+        $this->redirect(\App\Core\AdminForm::savedPath('/admin/products', '/admin/products/edit', $id, $_POST + $_GET));
     }
 
     public function productDelete(): void {
         csrf_check();
         $id = (int)($_POST['id'] ?? 0);
         if ($id > 0) {
-            $this->productModel->softDelete($id);
+            $this->productModel()->softDelete($id);
             plugin_event('product.deleted', ['id' => $id, 'mode' => 'soft']);
         }
         $this->redirect($this->getProductReturnPath());
@@ -575,7 +601,7 @@ class AdminController extends Controller {
         csrf_check();
         $id = (int)($_POST['id'] ?? 0);
         if ($id > 0) {
-            $this->productModel->restore($id);
+            $this->productModel()->restore($id);
         }
         $this->redirect($this->getProductReturnPath('/admin/products?trash=1'));
     }
@@ -584,7 +610,7 @@ class AdminController extends Controller {
         csrf_check();
         $id = (int)($_POST['id'] ?? 0);
         if ($id > 0) {
-            $this->productModel->permanentDelete($id);
+            $this->productModel()->permanentDelete($id);
         }
         $this->redirect($this->getProductReturnPath('/admin/products?trash=1'));
     }
@@ -599,19 +625,19 @@ class AdminController extends Controller {
         $action = (string)($_POST['bulk_action'] ?? '');
         switch ($action) {
             case 'activate':
-                $this->productModel->bulkUpdateStatus($ids, 'active');
+                $this->productModel()->bulkUpdateStatus($ids, 'active');
                 break;
             case 'deactivate':
-                $this->productModel->bulkUpdateStatus($ids, 'inactive');
+                $this->productModel()->bulkUpdateStatus($ids, 'inactive');
                 break;
             case 'delete':
-                $this->productModel->bulkSoftDelete($ids);
+                $this->productModel()->bulkSoftDelete($ids);
                 break;
             case 'restore':
-                $this->productModel->bulkRestore($ids);
+                $this->productModel()->bulkRestore($ids);
                 break;
             case 'permanent_delete':
-                $this->productModel->bulkPermanentDelete($ids);
+                $this->productModel()->bulkPermanentDelete($ids);
                 break;
             default:
                 if ($action !== '') plugin_event('admin.product.bulk_action', ['action' => $action, 'product_ids' => array_map('intval', $ids), 'input' => $_POST]);
@@ -649,18 +675,11 @@ class AdminController extends Controller {
     }
 
     private function getProductReturnPath(string $fallback = '/admin/products'): string {
-        $returnTo = trim((string)($_POST['return_to'] ?? $_GET['return_to'] ?? ''));
-        if ($returnTo === '') {
-            $returnTo = $fallback;
-        }
+        return $this->getListReturnPath($fallback);
+    }
 
-        $path = AuthManager::normalizePath(parse_url($returnTo, PHP_URL_PATH) ?: '');
-        if ($path !== '/admin/products') {
-            return $fallback;
-        }
-
-        $query = (string)(parse_url($returnTo, PHP_URL_QUERY) ?? '');
-        return $path . ($query !== '' ? '?' . $query : '');
+    private function getListReturnPath(string $fallback): string {
+        return \App\Core\AdminForm::returnPath($fallback, $_POST + $_GET);
     }
 
     private function getProductFormData(?array $existingProduct = null): array {
@@ -719,13 +738,24 @@ class AdminController extends Controller {
         $sort = trim((string)($_GET['sort'] ?? 'date_desc'));
 
         try {
-            $this->json($this->mediaManager->getLibraryPayload($directory, $search, $type, $sort));
+            $this->json($this->mediaManager()->getLibraryPayload($directory, $search, $type, $sort));
         } catch (\RuntimeException $e) {
-            $this->json($this->mediaManager->errorResponse($e->getMessage()), 400);
+            $this->json($this->mediaManager()->errorResponse($e->getMessage()), 400);
         }
     }
 
     // --- Media Management (媒体库管理) ---
+    public function mediaReindex(): void {
+        $this->ensureMediaAccess();
+        csrf_check();
+        try {
+            $this->mediaManager()->rebuildIndex();
+            $this->redirect('/admin/media?success=' . urlencode('媒体索引已同步'));
+        } catch (\RuntimeException $e) {
+            $this->redirect('/admin/media?error=' . urlencode($e->getMessage()));
+        }
+    }
+
     public function mediaList(): void {
         $this->ensureMediaAccess();
         $directory = (string)($_GET['dir'] ?? '');
@@ -734,8 +764,8 @@ class AdminController extends Controller {
         $sort = trim((string)($_GET['sort'] ?? 'date_desc'));
 
         try {
-            $listing = $this->mediaManager->listDirectory($directory, $search, $type, $sort);
-            $summary = $this->mediaManager->summarize();
+            $listing = $this->mediaManager()->listDirectory($directory, $search, $type, $sort);
+            $summary = $this->mediaManager()->summarize();
 
             $this->renderAdmin('媒体库管理', $this->renderView('admin/media/index', [
                 'listing' => $listing,
@@ -764,7 +794,7 @@ class AdminController extends Controller {
         try {
             $message = '文件已删除';
             if ($selectedPaths !== []) {
-                $result = $this->mediaManager->deleteFiles($selectedPaths);
+                $result = $this->mediaManager()->deleteFiles($selectedPaths);
                 $message = '已删除 ' . $result['deleted_count'] . ' 个文件';
                 if ($result['errors'] !== []) {
                     $message .= '，部分文件删除失败';
@@ -774,18 +804,18 @@ class AdminController extends Controller {
                 if ($singlePath === '') {
                     throw new \RuntimeException('请选择要删除的文件');
                 }
-                $this->mediaManager->deleteFile($singlePath);
+                $this->mediaManager()->deleteFile($singlePath);
             }
 
             if ($this->wantsJsonResponse()) {
-                $this->json($this->mediaManager->successResponse([
+                $this->json($this->mediaManager()->successResponse([
                     'messages' => [$message],
                 ]));
             }
-            $this->redirect('/admin/media?dir=' . urlencode($this->mediaManager->normalizeDirectory($directory)) . '&success=' . urlencode($message));
+            $this->redirect('/admin/media?dir=' . urlencode($this->mediaManager()->normalizeDirectory($directory)) . '&success=' . urlencode($message));
         } catch (\RuntimeException $e) {
             if ($this->wantsJsonResponse()) {
-                $this->json($this->mediaManager->errorResponse($e->getMessage()), 400);
+                $this->json($this->mediaManager()->errorResponse($e->getMessage()), 400);
             }
             $this->redirect('/admin/media?dir=' . urlencode($this->safeMediaDirectory($directory)) . '&error=' . urlencode($e->getMessage()));
         }
@@ -798,7 +828,7 @@ class AdminController extends Controller {
         $directory = (string)($_POST['dir'] ?? '');
 
         try {
-            $file = $this->mediaManager->updateFileMetadata(
+            $file = $this->mediaManager()->updateFileMetadata(
                 (string)($_POST['path'] ?? ''),
                 (string)($_POST['title'] ?? ''),
                 (string)($_POST['original_name'] ?? '')
@@ -806,7 +836,7 @@ class AdminController extends Controller {
             $message = '文件信息已更新';
 
             if ($this->wantsJsonResponse()) {
-                $this->json($this->mediaManager->successResponse([
+                $this->json($this->mediaManager()->successResponse([
                     'file' => $file,
                     'messages' => [$message],
                 ]));
@@ -815,7 +845,7 @@ class AdminController extends Controller {
             $this->redirect('/admin/media?dir=' . urlencode($this->safeMediaDirectory($directory)) . '&success=' . urlencode($message));
         } catch (\RuntimeException $e) {
             if ($this->wantsJsonResponse()) {
-                $this->json($this->mediaManager->errorResponse($e->getMessage()), 400);
+                $this->json($this->mediaManager()->errorResponse($e->getMessage()), 400);
             }
 
             $this->redirect('/admin/media?dir=' . urlencode($this->safeMediaDirectory($directory)) . '&error=' . urlencode($e->getMessage()));
@@ -829,9 +859,9 @@ class AdminController extends Controller {
         $directory = (string)($_POST['dir'] ?? '');
 
         try {
-            $folder = $this->mediaManager->createFolder($directory, (string)($_POST['folder_name'] ?? ''));
+            $folder = $this->mediaManager()->createFolder($directory, (string)($_POST['folder_name'] ?? ''));
             if ($this->wantsJsonResponse()) {
-                $this->json($this->mediaManager->successResponse([
+                $this->json($this->mediaManager()->successResponse([
                     'folder' => $folder,
                     'messages' => ['文件夹已创建'],
                 ]));
@@ -839,7 +869,7 @@ class AdminController extends Controller {
             $this->redirect('/admin/media?dir=' . urlencode($this->safeMediaDirectory($directory)) . '&success=' . urlencode('文件夹已创建'));
         } catch (\RuntimeException $e) {
             if ($this->wantsJsonResponse()) {
-                $this->json($this->mediaManager->errorResponse($e->getMessage()), 400);
+                $this->json($this->mediaManager()->errorResponse($e->getMessage()), 400);
             }
             $this->redirect('/admin/media?dir=' . urlencode($this->safeMediaDirectory($directory)) . '&error=' . urlencode($e->getMessage()));
         }
@@ -851,9 +881,9 @@ class AdminController extends Controller {
         csrf_check();
 
         try {
-            $this->mediaManager->deleteFolder((string)($_POST['directory'] ?? ''));
+            $this->mediaManager()->deleteFolder((string)($_POST['directory'] ?? ''));
             if ($this->wantsJsonResponse()) {
-                $this->json($this->mediaManager->successResponse([
+                $this->json($this->mediaManager()->successResponse([
                     'messages' => ['文件夹已删除'],
                 ]));
             }
@@ -862,7 +892,7 @@ class AdminController extends Controller {
             $this->redirect('/admin/media?dir=' . urlencode($parentDirectory) . '&success=' . urlencode('文件夹已删除'));
         } catch (\RuntimeException $e) {
             if ($this->wantsJsonResponse()) {
-                $this->json($this->mediaManager->errorResponse($e->getMessage()), 400);
+                $this->json($this->mediaManager()->errorResponse($e->getMessage()), 400);
             }
             $this->redirect('/admin/media?dir=' . urlencode($this->safeMediaDirectory((string)($_POST['parent_dir'] ?? ''))) . '&error=' . urlencode($e->getMessage()));
         }
@@ -876,7 +906,7 @@ class AdminController extends Controller {
 
         try {
             $files = $this->collectUploadedFiles($_FILES);
-            $result = $this->mediaManager->uploadFiles($files, $directory, false);
+            $result = $this->mediaManager()->uploadFiles($files, $directory, false);
             $message = '成功上传 ' . count($result['uploaded']) . ' 个文件';
             if (!empty($result['processing_messages'])) {
                 $message .= '；' . implode('；', $result['processing_messages']);
@@ -885,7 +915,7 @@ class AdminController extends Controller {
                 $message .= '，部分文件失败';
             }
             if ($this->wantsJsonResponse()) {
-                $this->json($this->mediaManager->successResponse([
+                $this->json($this->mediaManager()->successResponse([
                     'directory' => $result['directory'],
                     'uploaded' => $result['uploaded'],
                     'messages' => array_merge([$message], $result['messages']),
@@ -894,7 +924,7 @@ class AdminController extends Controller {
             $this->redirect('/admin/media?dir=' . urlencode($this->safeMediaDirectory($directory)) . '&success=' . urlencode($message));
         } catch (\RuntimeException $e) {
             if ($this->wantsJsonResponse()) {
-                $this->json($this->mediaManager->errorResponse($e->getMessage()), 400);
+                $this->json($this->mediaManager()->errorResponse($e->getMessage()), 400);
             }
             $this->redirect('/admin/media?dir=' . urlencode($this->safeMediaDirectory($directory)) . '&error=' . urlencode($e->getMessage()));
         }
@@ -911,22 +941,22 @@ class AdminController extends Controller {
         try {
             switch ($action) {
                 case 'files':
-                    $this->json($this->mediaManager->connectorResponse($directory, 'files', $onlyImages));
+                    $this->json($this->mediaManager()->connectorResponse($directory, 'files', $onlyImages));
                     return;
 
                 case 'folders':
-                    $this->json($this->mediaManager->connectorResponse($directory, 'folders'));
+                    $this->json($this->mediaManager()->connectorResponse($directory, 'folders'));
                     return;
 
                 case 'permissions':
-                    $this->json($this->mediaManager->permissionsResponse());
+                    $this->json($this->mediaManager()->permissionsResponse());
                     return;
 
                 case 'folderCreate':
                     csrf_check();
-                    $this->json($this->mediaManager->successResponse([
+                    $this->json($this->mediaManager()->successResponse([
                         'messages' => ['文件夹已创建'],
-                    ] + $this->mediaManager->createFolder($directory, (string)($_REQUEST['name'] ?? ''))));
+                    ] + $this->mediaManager()->createFolder($directory, (string)($_REQUEST['name'] ?? ''))));
                     return;
 
                 case 'fileRemove':
@@ -934,8 +964,8 @@ class AdminController extends Controller {
                     $path = trim((string)($_REQUEST['path'] ?? ''));
                     $name = trim((string)($_REQUEST['name'] ?? ''));
                     $target = ($path === '' || $path === '/') ? $name : trim($path, '/') . '/' . $name;
-                    $this->mediaManager->deleteFile($target);
-                    $this->json($this->mediaManager->successResponse([
+                    $this->mediaManager()->deleteFile($target);
+                    $this->json($this->mediaManager()->successResponse([
                         'messages' => ['文件已删除'],
                     ]));
                     return;
@@ -945,8 +975,8 @@ class AdminController extends Controller {
                     $path = trim((string)($_REQUEST['path'] ?? ''));
                     $name = trim((string)($_REQUEST['name'] ?? ''));
                     $target = ($path === '' || $path === '/') ? $name : trim($path, '/') . '/' . $name;
-                    $this->mediaManager->deleteFolder($target);
-                    $this->json($this->mediaManager->successResponse([
+                    $this->mediaManager()->deleteFolder($target);
+                    $this->json($this->mediaManager()->successResponse([
                         'messages' => ['文件夹已删除'],
                     ]));
                     return;
@@ -954,164 +984,111 @@ class AdminController extends Controller {
                 case 'fileUpload':
                     csrf_check();
                     $files = $this->collectUploadedFiles($_FILES);
-                    $result = $this->mediaManager->uploadFiles($files, $directory, false);
-                    $this->json($this->mediaManager->uploadConnectorResponse($result));
+                    $result = $this->mediaManager()->uploadFiles($files, $directory, false);
+                    $this->json($this->mediaManager()->uploadConnectorResponse($result));
                     return;
 
                 case 'getLocalFileByUrl':
-                    $file = $this->mediaManager->getPublicPathFromUrl((string)($_REQUEST['url'] ?? ''));
+                    $file = $this->mediaManager()->getPublicPathFromUrl((string)($_REQUEST['url'] ?? ''));
                     if ($file === null) {
                         throw new \RuntimeException('文件不存在');
                     }
-                    $this->json($this->mediaManager->successResponse($file));
+                    $this->json($this->mediaManager()->successResponse($file));
                     return;
             }
 
-            $this->json($this->mediaManager->errorResponse('不支持的操作'));
+            $this->json($this->mediaManager()->errorResponse('不支持的操作'));
         } catch (\RuntimeException $e) {
-            $this->json($this->mediaManager->errorResponse($e->getMessage()));
+            $this->json($this->mediaManager()->errorResponse($e->getMessage()));
         }
     }
 
     private function getSiteCurrency(): string {
-        return normalize_currency_code($this->settingModel->get('site_currency', 'USD'), 'USD');
+        return normalize_currency_code($this->settingModel()->get('site_currency', 'USD'), 'USD');
     }
 
-    private function handleProductPricing(int $productId, string $priceMode): void {
-        if ($priceMode === 'sku') {
-            $this->productModel->saveSkus($productId, normalize_product_skus($_POST));
-            return;
-        }
-
-        if ($priceMode === 'tier') {
-            $this->productModel->savePrices($productId, normalize_price_tiers($_POST));
-        }
+    private function saveProduct(?array $existing = null): int {
+        $data = $this->getProductFormData($existing);
+        $pricing = match ($data['price_mode']) {
+            'sku' => normalize_product_skus($_POST),
+            'tier' => normalize_price_tiers($_POST),
+            default => [],
+        };
+        $id = (new \App\Services\ProductService($this->productModel(), $this->db()))->save(
+            $data, $pricing, $existing === null ? null : (int)$existing['id']
+        );
+        plugin_event('product.saved', [
+            'id' => $id, 'operation' => $existing === null ? 'created' : 'updated', 'data' => $data,
+        ]);
+        return $id;
     }
 
-    // --- Product Categories (产品分类) ---
-    public function productCategoryList(): void {
-        $categories = $this->categoryModel->getTree('product');
-        $this->renderAdmin('产品分类', $this->renderView('admin/categories/index', [
-            'categories' => $categories,
-            'type' => 'product',
-            'base_url' => url('/admin/product-categories')
+    // Existing URLs and action names remain thin adapters over type-aware workflows.
+    public function productCategoryList(): void { $this->renderCategoryList('product'); }
+    public function productCategoryCreate(): void { $this->renderCategoryForm('product'); }
+    public function productCategoryStore(): void { $this->saveCategory('product'); }
+    public function productCategoryEdit(): void { $this->editCategory('product'); }
+    public function productCategoryUpdate(): void { $this->saveCategory('product', (int)($_GET['id'] ?? 0)); }
+    public function productCategoryDelete(): void { $this->deleteCategory('product'); }
+    public function postCategoryList(): void { $this->renderCategoryList('post'); }
+    public function postCategoryCreate(): void { $this->renderCategoryForm('post'); }
+    public function postCategoryStore(): void { $this->saveCategory('post'); }
+    public function postCategoryEdit(): void { $this->editCategory('post'); }
+    public function postCategoryUpdate(): void { $this->saveCategory('post', (int)($_GET['id'] ?? 0)); }
+    public function postCategoryDelete(): void { $this->deleteCategory('post'); }
+
+    private function categoryConfig(string $type): array {
+        return $type === 'post'
+            ? ['type' => 'post', 'label' => '文章分类', 'path' => '/admin/post-categories']
+            : ['type' => 'product', 'label' => '产品分类', 'path' => '/admin/product-categories'];
+    }
+
+    private function renderCategoryList(string $type): void {
+        $config = $this->categoryConfig($type);
+        $this->renderAdmin($config['label'], $this->renderView('admin/categories/index', [
+            'categories' => $this->categoryModel()->getTree($type),
+            'itemCounts' => $this->categoryModel()->getItemCounts($type),
+            'type' => $type, 'base_url' => url($config['path']),
         ]));
     }
 
-    public function productCategoryCreate(): void {
-        $parentCategories = $this->categoryModel->getFlatTree('product');
-        $this->renderAdmin('新建产品分类', $this->renderView('admin/categories/form', [
-            'action' => '/admin/product-categories/create',
-            'type' => 'product',
-            'base_url' => url('/admin/product-categories'),
-            'parent_categories' => $parentCategories
+    private function renderCategoryForm(string $type, ?array $category = null): void {
+        $config = $this->categoryConfig($type);
+        $this->renderAdmin(($category === null ? '新建' : '编辑') . $config['label'], $this->renderView('admin/categories/form', [
+            'action' => $config['path'] . ($category === null ? '/create' : '/edit?id=' . (int)$category['id']),
+            'category' => $category, 'type' => $type, 'base_url' => url($config['path']),
+            'parent_categories' => $this->categoryModel()->getFlatTree($type),
         ]));
     }
 
-    public function productCategoryStore(): void {
+    private function categoryForType(string $type, int $id): array {
+        $category = $this->categoryModel()->getById($id);
+        if (!$category || $category['type'] !== $type) $this->redirect($this->categoryConfig($type)['path']);
+        return $category;
+    }
+
+    private function editCategory(string $type): void {
+        $this->renderCategoryForm($type, $this->categoryForType($type, (int)($_GET['id'] ?? 0)));
+    }
+
+    private function saveCategory(string $type, ?int $id = null): void {
         csrf_check();
-        $name = trim((string)$_POST['name']);
+        if ($id !== null) $this->categoryForType($type, $id);
+        $name = trim((string)($_POST['name'] ?? ''));
         $slug = $this->normalizeSubmittedSlug((string)($_POST['slug'] ?? ''), $name);
         $parentId = (int)($_POST['parent_id'] ?? 0);
         $description = trim((string)($_POST['description'] ?? ''));
-        $this->categoryModel->create($name, $slug, 'product', $parentId, $description);
-        $this->redirect('/admin/product-categories');
+        if ($id === null) $this->categoryModel()->create($name, $slug, $type, $parentId, $description);
+        else $this->categoryModel()->update($id, $name, $slug, $parentId, $description);
+        $this->redirect($this->categoryConfig($type)['path']);
     }
 
-    public function productCategoryEdit(): void {
-        $id = (int)($_GET['id'] ?? 0);
-        $category = $this->categoryModel->getById($id);
-        if (!$category) $this->redirect('/admin/product-categories');
-        
-        $parentCategories = $this->categoryModel->getFlatTree('product');
-        $this->renderAdmin('编辑产品分类', $this->renderView('admin/categories/form', [
-            'action' => '/admin/product-categories/edit?id=' . $id,
-            'category' => $category,
-            'type' => 'product',
-            'base_url' => url('/admin/product-categories'),
-            'parent_categories' => $parentCategories
-        ]));
-    }
-
-    public function productCategoryUpdate(): void {
-        csrf_check();
-        $id = (int)($_GET['id'] ?? 0);
-        $name = trim((string)$_POST['name']);
-        $slug = $this->normalizeSubmittedSlug((string)($_POST['slug'] ?? ''), $name);
-        $parentId = (int)($_POST['parent_id'] ?? 0);
-        $description = trim((string)($_POST['description'] ?? ''));
-        $this->categoryModel->update($id, $name, $slug, $parentId, $description);
-        $this->redirect('/admin/product-categories');
-    }
-
-    public function productCategoryDelete(): void {
+    private function deleteCategory(string $type): void {
         csrf_check();
         $id = (int)($_POST['id'] ?? 0);
-        $this->categoryModel->delete($id);
-        $this->redirect('/admin/product-categories');
-    }
-
-    // --- Post Categories (文章分类) ---
-    public function postCategoryList(): void {
-        $categories = $this->categoryModel->getTree('post');
-        $this->renderAdmin('文章分类', $this->renderView('admin/categories/index', [
-            'categories' => $categories,
-            'type' => 'post',
-            'base_url' => url('/admin/post-categories')
-        ]));
-    }
-
-    public function postCategoryCreate(): void {
-        $parentCategories = $this->categoryModel->getFlatTree('post');
-        $this->renderAdmin('新建文章分类', $this->renderView('admin/categories/form', [
-            'action' => '/admin/post-categories/create',
-            'type' => 'post',
-            'base_url' => url('/admin/post-categories'),
-            'parent_categories' => $parentCategories
-        ]));
-    }
-
-    public function postCategoryStore(): void {
-        csrf_check();
-        $name = trim((string)$_POST['name']);
-        $slug = $this->normalizeSubmittedSlug((string)($_POST['slug'] ?? ''), $name);
-        $parentId = (int)($_POST['parent_id'] ?? 0);
-        $description = trim((string)($_POST['description'] ?? ''));
-        $this->categoryModel->create($name, $slug, 'post', $parentId, $description);
-        $this->redirect('/admin/post-categories');
-    }
-
-    public function postCategoryEdit(): void {
-        $id = (int)($_GET['id'] ?? 0);
-        $category = $this->categoryModel->getById($id);
-        if (!$category) $this->redirect('/admin/post-categories');
-        
-        $parentCategories = $this->categoryModel->getFlatTree('post');
-        $this->renderAdmin('编辑文章分类', $this->renderView('admin/categories/form', [
-            'action' => '/admin/post-categories/edit?id=' . $id,
-            'category' => $category,
-            'type' => 'post',
-            'base_url' => url('/admin/post-categories'),
-            'parent_categories' => $parentCategories
-        ]));
-    }
-
-    public function postCategoryUpdate(): void {
-        csrf_check();
-        $id = (int)($_GET['id'] ?? 0);
-        $name = trim((string)$_POST['name']);
-        $slug = $this->normalizeSubmittedSlug((string)($_POST['slug'] ?? ''), $name);
-        $parentId = (int)($_POST['parent_id'] ?? 0);
-        $description = trim((string)($_POST['description'] ?? ''));
-        $this->categoryModel->update($id, $name, $slug, $parentId, $description);
-        $this->redirect('/admin/post-categories');
-    }
-
-    public function postCategoryDelete(): void {
-        csrf_check();
-        $id = (int)($_POST['id'] ?? 0);
-        $this->categoryModel->delete($id);
-        $this->redirect('/admin/post-categories');
+        $this->categoryForType($type, $id);
+        $this->categoryModel()->delete($id);
+        $this->redirect($this->categoryConfig($type)['path']);
     }
 
     private function normalizeContentType(string $type): string
@@ -1246,18 +1223,21 @@ class AdminController extends Controller {
             ],
         ];
 
-        return $configs[$type];
+        return $configs[$type] + ['saved_event' => $type === 'post' ? 'post.saved' : null];
     }
 
     private function renderContentList(string $type): void
     {
         $config = $this->contentConfig($type);
-        $items = $this->postModel->getList(0, false, $config['type']);
+        $pagination = $this->postModel()->getPage((int)($_GET['page'] ?? 1), (int)($_GET['per_page'] ?? 20), false, $config['type']);
+        $items = $pagination['items'];
 
         $this->renderAdmin(
             $config['index_title'],
             $this->renderView('admin/posts/index', [
                 'items' => $items,
+                'pagination' => $pagination,
+                'returnPath' => $this->currentAdminRequestPath(),
                 'contentConfig' => $config,
             ])
         );
@@ -1266,7 +1246,7 @@ class AdminController extends Controller {
     private function renderContentForm(string $type, ?array $item = null): void
     {
         $config = $this->contentConfig($type);
-        $categories = $config['show_categories'] ? $this->categoryModel->getFlatTree('post') : [];
+        $categories = $config['show_categories'] ? $this->categoryModel()->getFlatTree('post') : [];
         $action = $item === null
             ? $config['create_url']
             : $config['edit_url'] . '?id=' . (int)$item['id'];
@@ -1276,6 +1256,7 @@ class AdminController extends Controller {
             $this->renderView('admin/posts/form', [
                 'action' => $action,
                 'item' => $item,
+                'returnPath' => $this->getListReturnPath($config['index_url']),
                 'categories' => $categories,
                 'contentConfig' => $config,
             ])
@@ -1304,202 +1285,108 @@ class AdminController extends Controller {
     }
 
     // --- Cases / Posts / Pages ---
-    public function caseList(): void
-    {
-        $this->renderContentList('case');
+    public function caseList(): void { $this->renderContentList('case'); }
+    public function caseCreate(): void { $this->renderContentForm('case'); }
+    public function caseStore(): void { $this->saveContent('case'); }
+    public function caseEdit(): void { $this->editContent('case'); }
+    public function caseUpdate(): void { $this->saveContent('case', (int)($_GET['id'] ?? 0)); }
+    public function caseDelete(): void { $this->deleteContent('case'); }
+    public function postList(): void { $this->renderContentList('post'); }
+    public function postCreate(): void { $this->renderContentForm('post'); }
+    public function postStore(): void { $this->saveContent('post'); }
+    public function postEdit(): void { $this->editContent('post'); }
+    public function postUpdate(): void { $this->saveContent('post', (int)($_GET['id'] ?? 0)); }
+    public function postDelete(): void { $this->deleteContent('post'); }
+    public function pageList(): void { $this->renderContentList('page'); }
+    public function pageCreate(): void { $this->renderContentForm('page'); }
+    public function pageStore(): void { $this->saveContent('page'); }
+    public function pageEdit(): void { $this->editContent('page'); }
+    public function pageUpdate(): void { $this->saveContent('page', (int)($_GET['id'] ?? 0)); }
+    public function pageDelete(): void { $this->deleteContent('page'); }
+
+    private function editContent(string $type): void {
+        $config = $this->contentConfig($type);
+        $item = $this->postModel()->getById((int)($_GET['id'] ?? 0), $type);
+        if (!$item) $this->redirect($this->getListReturnPath($config['index_url']));
+        $this->renderContentForm($type, $item);
     }
 
-    public function caseCreate(): void
-    {
-        $this->renderContentForm('case');
-    }
-
-    public function caseStore(): void
-    {
+    private function saveContent(string $type, ?int $id = null): void {
         csrf_check();
-        $config = $this->contentConfig('case');
-        $this->postModel->create($this->getContentFormData('case'));
-        $this->redirect($config['index_url']);
-    }
-
-    public function caseEdit(): void
-    {
-        $config = $this->contentConfig('case');
-        $id = (int)($_GET['id'] ?? 0);
-        $item = $this->postModel->getById($id, 'case');
-        if (!$item) {
-            $this->redirect($config['index_url']);
+        $config = $this->contentConfig($type);
+        if ($id !== null && !$this->postModel()->getById($id, $type)) {
+            $this->redirect($this->getListReturnPath($config['index_url']));
         }
-        $this->renderContentForm('case', $item);
-    }
-
-    public function caseUpdate(): void
-    {
-        csrf_check();
-        $config = $this->contentConfig('case');
-        $id = (int)($_GET['id'] ?? 0);
-        $this->postModel->update($id, $this->getContentFormData('case'), 'case');
-        $this->redirect($config['index_url']);
-    }
-
-    public function caseDelete(): void
-    {
-        csrf_check();
-        $config = $this->contentConfig('case');
-        $id = (int)($_POST['id'] ?? 0);
-        $this->postModel->delete($id, 'case');
-        $this->redirect($config['index_url']);
-    }
-
-    public function postList(): void
-    {
-        $this->renderContentList('post');
-    }
-
-    public function postCreate(): void
-    {
-        $this->renderContentForm('post');
-    }
-
-    public function postStore(): void
-    {
-        csrf_check();
-        $config = $this->contentConfig('post');
-        $data = $this->getContentFormData('post');
-        $id = $this->postModel->create($data);
-        plugin_event('post.saved', ['id' => $id, 'type' => 'post', 'operation' => 'created', 'data' => $data]);
-        $this->redirect($config['index_url']);
-    }
-
-    public function postEdit(): void
-    {
-        $config = $this->contentConfig('post');
-        $id = (int)($_GET['id'] ?? 0);
-        $item = $this->postModel->getById($id, 'post');
-        if (!$item) {
-            $this->redirect($config['index_url']);
+        $data = $this->getContentFormData($type);
+        $operation = $id === null ? 'created' : 'updated';
+        if ($id === null) $id = $this->postModel()->create($data);
+        else $this->postModel()->update($id, $data, $type);
+        // Preserve the plugin contract: only articles dispatch post.saved.
+        if ($config['saved_event'] !== null) {
+            plugin_event($config['saved_event'], ['id' => $id, 'type' => $type, 'operation' => $operation, 'data' => $data]);
         }
-        $this->renderContentForm('post', $item);
+        $this->redirect(\App\Core\AdminForm::savedPath($config['index_url'], $config['edit_url'], $id, $_POST + $_GET));
     }
 
-    public function postUpdate(): void
-    {
+    private function deleteContent(string $type): void {
         csrf_check();
-        $config = $this->contentConfig('post');
-        $id = (int)($_GET['id'] ?? 0);
-        $data = $this->getContentFormData('post');
-        $this->postModel->update($id, $data, 'post');
-        plugin_event('post.saved', ['id' => $id, 'type' => 'post', 'operation' => 'updated', 'data' => $data]);
-        $this->redirect($config['index_url']);
-    }
-
-    public function postDelete(): void
-    {
-        csrf_check();
-        $config = $this->contentConfig('post');
-        $id = (int)($_POST['id'] ?? 0);
-        $this->postModel->delete($id, 'post');
-        $this->redirect($config['index_url']);
-    }
-
-    public function pageList(): void
-    {
-        $this->renderContentList('page');
-    }
-
-    public function pageCreate(): void
-    {
-        $this->renderContentForm('page');
-    }
-
-    public function pageStore(): void
-    {
-        csrf_check();
-        $config = $this->contentConfig('page');
-        $this->postModel->create($this->getContentFormData('page'));
-        $this->redirect($config['index_url']);
-    }
-
-    public function pageEdit(): void
-    {
-        $config = $this->contentConfig('page');
-        $id = (int)($_GET['id'] ?? 0);
-        $item = $this->postModel->getById($id, 'page');
-        if (!$item) {
-            $this->redirect($config['index_url']);
-        }
-        $this->renderContentForm('page', $item);
-    }
-
-    public function pageUpdate(): void
-    {
-        csrf_check();
-        $config = $this->contentConfig('page');
-        $id = (int)($_GET['id'] ?? 0);
-        $this->postModel->update($id, $this->getContentFormData('page'), 'page');
-        $this->redirect($config['index_url']);
-    }
-
-    public function pageDelete(): void
-    {
-        csrf_check();
-        $config = $this->contentConfig('page');
-        $id = (int)($_POST['id'] ?? 0);
-        $this->postModel->delete($id, 'page');
-        $this->redirect($config['index_url']);
+        $this->postModel()->delete((int)($_POST['id'] ?? 0), $type);
+        $this->redirect($this->getListReturnPath($this->contentConfig($type)['index_url']));
     }
 
     // --- Messages & Inquiries ---
     public function messageList(): void {
-        $messages = $this->messageModel->getAll();
-        $this->renderAdmin('留言列表', $this->renderView('admin/messages', ['messages' => $messages]));
+        $pagination = $this->messageModel()->getPage((int)($_GET['page'] ?? 1), (int)($_GET['per_page'] ?? 20));
+        $this->renderAdmin('留言列表', $this->renderView('admin/messages', ['messages' => $pagination['items'], 'pagination' => $pagination, 'returnPath' => $this->currentAdminRequestPath()]));
     }
 
     public function messageDetail(): void {
         $id = (int)($_GET['id'] ?? 0);
-        $message = $this->messageModel->getById($id);
+        $message = $this->messageModel()->getById($id);
         if (!$message) {
             $this->redirect('/admin/messages');
             return;
         }
-        $this->renderAdmin('留言详情', $this->renderView('admin/message_detail', ['message' => $message]));
+        $this->renderAdmin('留言详情', $this->renderView('admin/message_detail', ['message' => $message, 'returnPath' => $this->getListReturnPath('/admin/messages')]));
     }
 
     public function messageDelete(): void {
         csrf_check();
         $id = (int)($_POST['id'] ?? 0);
         if ($id) {
-            $this->messageModel->delete($id);
+            $this->messageModel()->delete($id);
         }
-        $this->redirect('/admin/messages?success=留言已删除');
+        $this->redirect($this->pathWithMessage($this->getListReturnPath('/admin/messages'), 'success', '留言已删除'));
     }
 
     public function inquiryList(): void {
         $status = $_GET['status'] ?? '';
-        $inquiries = $this->inquiryModel->getList(['status' => $status]);
+        $pagination = $this->inquiryModel()->getPage(['status' => $status], (int)($_GET['page'] ?? 1), (int)($_GET['per_page'] ?? 20));
         $this->renderAdmin('询单管理', $this->renderView('admin/inquiries', [
-            'inquiries' => $inquiries,
+            'inquiries' => $pagination['items'],
+            'pagination' => $pagination,
+            'returnPath' => $this->currentAdminRequestPath(),
             'current_status' => $status
         ]));
     }
 
     public function inquiryDetail(): void {
         $id = (int)($_GET['id'] ?? 0);
-        $inquiry = $this->inquiryModel->getById($id);
+        $inquiry = $this->inquiryModel()->getById($id);
         if (!$inquiry) {
             $this->redirect('/admin/inquiries');
             return;
         }
-        $this->renderAdmin('询单详情', $this->renderView('admin/inquiry_detail', ['inquiry' => $inquiry]));
+        $this->renderAdmin('询单详情', $this->renderView('admin/inquiry_detail', ['inquiry' => $inquiry, 'returnPath' => $this->getListReturnPath('/admin/inquiries')]));
     }
 
     public function inquiryUpdateStatus(): void {
         csrf_check();
         $id = (int)($_POST['id'] ?? 0);
         $status = $_POST['status'] ?? '';
-        $redirect = $_POST['redirect'] ?? '/admin/inquiries';
+        $redirect = $_POST['redirect'] ?? $this->getListReturnPath('/admin/inquiries');
         if ($id && in_array($status, ['pending', 'contacted', 'quoted', 'closed'])) {
-            $this->inquiryModel->updateStatus($id, $status);
+            $this->inquiryModel()->updateStatus($id, $status);
             plugin_event('inquiry.status_changed', ['id' => $id, 'status' => $status]);
         }
         $this->redirect($redirect);
@@ -1509,13 +1396,13 @@ class AdminController extends Controller {
         csrf_check();
         $id = (int)($_POST['id'] ?? 0);
         if ($id) {
-            $this->inquiryModel->delete($id);
+            $this->inquiryModel()->delete($id);
         }
-        $this->redirect('/admin/inquiries?success=询单已删除');
+        $this->redirect($this->pathWithMessage($this->getListReturnPath('/admin/inquiries'), 'success', '询单已删除'));
     }
 
     public function inquiryExport(): void {
-        $inquiries = $this->inquiryModel->getList();
+        $inquiries = $this->inquiryModel()->getList();
         header('Content-Type: text/csv; charset=utf-8');
         header('Content-Disposition: attachment; filename=inquiries_' . date('Ymd') . '.csv');
         $output = fopen('php://output', 'w');
@@ -1547,7 +1434,7 @@ class AdminController extends Controller {
         csrf_check();
         try {
             $files = $this->collectUploadedFiles($_FILES);
-            $result = $this->mediaManager->uploadFiles($files, null, true);
+            $result = $this->mediaManager()->uploadFiles($files, null, true);
             $first = $result['uploaded'][0] ?? null;
             if ($first === null) {
                 throw new \RuntimeException('上传失败');
@@ -1602,7 +1489,7 @@ class AdminController extends Controller {
     private function safeMediaDirectory(string $directory): string
     {
         try {
-            return $this->mediaManager->normalizeDirectory($directory);
+            return $this->mediaManager()->normalizeDirectory($directory);
         } catch (\RuntimeException) {
             return '';
         }
@@ -1610,35 +1497,7 @@ class AdminController extends Controller {
 
     private function collectUploadedFiles(array $uploadedFiles): array
     {
-        $collected = [];
-        foreach ($uploadedFiles as $fileSpec) {
-            $this->flattenUploadedFileSpec($fileSpec, $collected);
-        }
-
-        return $collected;
-    }
-
-    private function flattenUploadedFileSpec(array $fileSpec, array &$collected): void
-    {
-        $name = $fileSpec['name'] ?? null;
-        if (is_array($name)) {
-            foreach (array_keys($name) as $key) {
-                $this->flattenUploadedFileSpec([
-                    'name' => $fileSpec['name'][$key] ?? '',
-                    'type' => $fileSpec['type'][$key] ?? '',
-                    'tmp_name' => $fileSpec['tmp_name'][$key] ?? '',
-                    'error' => $fileSpec['error'][$key] ?? UPLOAD_ERR_NO_FILE,
-                    'size' => $fileSpec['size'][$key] ?? 0,
-                ], $collected);
-            }
-            return;
-        }
-
-        if (($fileSpec['name'] ?? '') === '') {
-            return;
-        }
-
-        $collected[] = $fileSpec;
+        return MediaManager::normalizeUploadedFiles($uploadedFiles);
     }
 
     // --- Staff Management ---
@@ -1646,7 +1505,7 @@ class AdminController extends Controller {
         if ($_SESSION['admin_role'] !== 'admin') {
             $this->redirect('/admin');
         }
-        $users = $this->userModel->getAll();
+        $users = $this->userModel()->getAll();
         $this->renderAdmin('员工管理', $this->renderView('admin/staff/index', ['users' => $users]));
     }
 
@@ -1665,14 +1524,14 @@ class AdminController extends Controller {
             'role' => trim((string)$_POST['role']),
             'permissions' => implode(',', $_POST['permissions'] ?? [])
         ];
-        $this->userModel->create($data);
+        $this->userModel()->create($data);
         $this->redirect('/admin/staff');
     }
 
     public function staffEdit(): void {
         if ($_SESSION['admin_role'] !== 'admin') $this->redirect('/admin');
         $id = (int)($_GET['id'] ?? 0);
-        $user = $this->userModel->getById($id);
+        $user = $this->userModel()->getById($id);
         if (!$user) $this->redirect('/admin/staff');
         $user['permissions'] = explode(',', $user['permissions'] ?? '');
         $this->renderAdmin('编辑员工', $this->renderView('admin/staff/form', [
@@ -1692,7 +1551,7 @@ class AdminController extends Controller {
             return;
         }
         if ($username !== '') {
-            $existing = $this->userModel->getByUsername($username);
+            $existing = $this->userModel()->getByUsername($username);
             if ($existing && (int)$existing['id'] !== $id) {
                 $_SESSION['flash_error'] = '该用户名已被使用';
                 $this->redirect('/admin/staff/edit?id=' . $id);
@@ -1708,7 +1567,7 @@ class AdminController extends Controller {
         if (!empty($_POST['password'])) {
             $data['password'] = (string)$_POST['password'];
         }
-        $this->userModel->update($id, $data);
+        $this->userModel()->update($id, $data);
         $this->redirect('/admin/staff');
     }
 
@@ -1717,14 +1576,14 @@ class AdminController extends Controller {
         csrf_check();
         $id = (int)($_POST['id'] ?? 0);
         if ($id !== (int)$_SESSION['admin_user_id']) {
-            $this->userModel->delete($id);
+            $this->userModel()->delete($id);
         }
         $this->redirect('/admin/staff');
     }
 
     // --- Profile Management ---
     public function profile(): void {
-        $user = $this->userModel->getById((int)$_SESSION['admin_user_id']);
+        $user = $this->userModel()->getById((int)$_SESSION['admin_user_id']);
         $this->renderAdmin('个人资料', $this->renderView('admin/profile', ['user' => $user]));
     }
 
@@ -1738,7 +1597,7 @@ class AdminController extends Controller {
             return;
         }
         if ($username !== '') {
-            $existing = $this->userModel->getByUsername($username);
+            $existing = $this->userModel()->getByUsername($username);
             if ($existing && (int)$existing['id'] !== $id) {
                 $_SESSION['flash_error'] = '该用户名已被使用';
                 $this->redirect('/admin/profile');
@@ -1754,7 +1613,7 @@ class AdminController extends Controller {
         if (!empty($_POST['password'])) {
             $data['password'] = (string)$_POST['password'];
         }
-        $this->userModel->update($id, $data);
+        $this->userModel()->update($id, $data);
         $_SESSION['admin_display_name'] = $data['display_name'];
         if (isset($data['username'])) {
             $_SESSION['admin_username'] = $data['username'];
@@ -1764,14 +1623,11 @@ class AdminController extends Controller {
 
     // --- Rendering Helpers ---
     private function renderAdmin(string $title, string $content, bool $showNav = true): void {
-        \App\Core\AdminPageRenderer::render($title, $content, $showNav);
+        \App\Core\AdminPageRenderer::render($title, $content, $showNav, \App\Core\AdminPageRenderer::assetsForContent($content));
     }
 
     private function renderView(string $view, array $data = []): string {
-        extract($data);
-        ob_start();
-        include APP_ROOT . '/app/views/' . $view . '.php';
-        return ob_get_clean();
+        return \App\Core\AdminPageRenderer::view($view, $data);
     }
 
     // --- Program Updater (程序更新) ---
@@ -1785,11 +1641,11 @@ class AdminController extends Controller {
             $this->redirect('/admin');
         }
         
-        $checkResult = $this->updater->checkUpdate();
-        $releases = $this->updater->getReleases(1, 20);
-        $history = $this->updater->getUpdateHistory();
-        $backups = $this->updater->getBackups();
-        $migrationStatus = $this->updater->getMigrationStatus();
+        $checkResult = $this->updater()->checkUpdate();
+        $releases = $this->updater()->getReleases(1, 20);
+        $history = $this->updater()->getUpdateHistory();
+        $backups = $this->updater()->getBackups();
+        $migrationStatus = $this->updater()->getMigrationStatus();
         
         $this->renderAdmin('程序更新', $this->renderView('admin/updater/index', [
             'checkResult' => $checkResult,
@@ -1815,7 +1671,7 @@ class AdminController extends Controller {
             $this->json(['success' => false, 'message' => '版本号不能为空']);
         }
         
-        $result = $this->updater->downloadSourceZip($version);
+        $result = $this->updater()->downloadSourceZip($version);
         $this->json($result);
     }
     
@@ -1834,7 +1690,7 @@ class AdminController extends Controller {
             $this->json(['success' => false, 'message' => '版本号不能为空']);
         }
         
-        $result = $this->updater->installUpdate($version);
+        $result = $this->updater()->installUpdate($version);
         $this->json($result);
     }
     
@@ -1853,7 +1709,7 @@ class AdminController extends Controller {
             $this->json(['success' => false, 'message' => '文件名不能为空']);
         }
         
-        $result = $this->updater->deleteBackup($filename);
+        $result = $this->updater()->deleteBackup($filename);
         $this->json(['success' => $result]);
     }
     
@@ -1865,7 +1721,7 @@ class AdminController extends Controller {
             $this->json(['success' => false, 'message' => '无权访问'], 403);
         }
         
-        $status = $this->updater->getMigrationStatus();
+        $status = $this->updater()->getMigrationStatus();
         $this->json(['success' => true, 'data' => $status]);
     }
     
@@ -1879,7 +1735,7 @@ class AdminController extends Controller {
         
         csrf_check();
         
-        $result = $this->updater->runMigrations();
+        $result = $this->updater()->runMigrations();
         $this->json($result);
     }
 
@@ -1893,7 +1749,7 @@ class AdminController extends Controller {
         $themeUpdates = [];
         $updateNotice = '';
         if ($themes !== []) {
-            $catalog = new AppStoreCatalog($this->makeAppStoreClient(), $this->settingModel);
+            $catalog = new AppStoreCatalog($this->makeAppStoreClient(), $this->settingModel());
             $directory = $catalog->load(($_GET['refresh'] ?? '') === '1');
             $themeResponse = $directory['themes'];
             $themeUpdates = $this->getAppStoreThemeUpdates($themes, $themeResponse['themes'] ?? []);
@@ -1906,7 +1762,7 @@ class AdminController extends Controller {
             'update_notice' => $updateNotice,
             'wechat_pay' => $this->appStoreWechatPayState(),
         ];
-        $currentTheme = $this->settingModel->get('theme', 'default');
+        $currentTheme = $this->settingModel()->get('theme', 'default');
         $currentThemeName = $currentTheme;
         foreach ($themes as $theme) {
             if ($theme['is_active']) {
@@ -2050,10 +1906,10 @@ class AdminController extends Controller {
         );
 
         if ($theme === '' || !in_array($theme, $validThemes, true)) {
-            $this->redirect($this->themePathWithMessage($returnTo, 'error', '无法启用该主题，主题不存在或不符合要求'));
+            $this->redirect($this->pathWithMessage($returnTo, 'error', '无法启用该主题，主题不存在或不符合要求'));
         }
 
-        $this->settingModel->set('theme', $theme);
+        $this->settingModel()->set('theme', $theme);
 
         $themeName = $theme;
         foreach ($this->getInstalledThemes(true) as $item) {
@@ -2063,7 +1919,7 @@ class AdminController extends Controller {
             }
         }
 
-        $this->redirect($this->themePathWithMessage($returnTo, 'success', '已启用主题：' . $themeName));
+        $this->redirect($this->pathWithMessage($returnTo, 'success', '已启用主题：' . $themeName));
     }
 
     /**
@@ -2094,7 +1950,7 @@ class AdminController extends Controller {
                 throw new \RuntimeException('主题目录删除失败，请检查文件权限');
             }
 
-            $this->appStoreThemeInstallModel->deleteByThemeSlug($theme);
+            $this->appStoreThemeInstallModel()->deleteByThemeSlug($theme);
             $this->redirect('/admin/app-store/themes?success=' . urlencode('主题已删除：' . $themeName));
         } catch (\RuntimeException $e) {
             $this->redirect('/admin/app-store/themes?error=' . urlencode($e->getMessage()));
@@ -2111,7 +1967,7 @@ class AdminController extends Controller {
         $clearToken = isset($_POST['clear_token']) && (string)$_POST['clear_token'] === '1';
 
         if ($clearToken) {
-            $this->settingModel->set('app_store_api_token', '');
+            $this->settingModel()->set('app_store_api_token', '');
             unset($_SESSION['app_store_wechat_pay']);
             $this->redirect('/admin/app-store/settings?success=' . urlencode('已解除当前站点的 SHOPAGG 账户绑定'));
         }
@@ -2129,7 +1985,7 @@ class AdminController extends Controller {
         $account = is_array($accountResponse['data'] ?? null) ? $accountResponse['data'] : [];
         $accountLabel = (string)($account['email'] ?? $account['name'] ?? 'SHOPAGG 账户');
 
-        $this->settingModel->set('app_store_api_token', $apiToken);
+        $this->settingModel()->set('app_store_api_token', $apiToken);
 
         $this->redirect('/admin/app-store/settings?success=' . urlencode('Token 验证成功，当前站点已绑定 SHOPAGG 账户：' . $accountLabel));
     }
@@ -2143,7 +1999,7 @@ class AdminController extends Controller {
         $resourceId = (int)($_POST['resource_id'] ?? 0);
         $returnTo = $this->safeThemeReturnPath();
         if ($resourceId <= 0) {
-            $this->redirect($this->themePathWithMessage($returnTo, 'error', '请选择要安装的 App Store 主题'));
+            $this->redirect($this->pathWithMessage($returnTo, 'error', '请选择要安装的 App Store 主题'));
         }
 
         $client = $this->makeAppStoreClient();
@@ -2179,7 +2035,7 @@ class AdminController extends Controller {
                 $resourceSlug
             );
 
-            $this->appStoreThemeInstallModel->saveInstall([
+            $this->appStoreThemeInstallModel()->saveInstall([
                 'resource_id' => $resourceId,
                 'resource_slug' => $resourceSlug,
                 'theme_slug' => $installed['slug'],
@@ -2189,9 +2045,9 @@ class AdminController extends Controller {
             ]);
 
             $message = '主题已安装：' . ($resource['name'] ?? $installed['name']);
-            $redirectUrl = $this->themePathWithMessage($returnTo, 'success', $message);
+            $redirectUrl = $this->pathWithMessage($returnTo, 'success', $message);
         } catch (\RuntimeException $e) {
-            $redirectUrl = $this->themePathWithMessage($returnTo, 'error', $e->getMessage());
+            $redirectUrl = $this->pathWithMessage($returnTo, 'error', $e->getMessage());
         } finally {
             $this->deleteDirectory($workspace);
         }
@@ -2213,7 +2069,7 @@ class AdminController extends Controller {
         }
 
         if ($resourceId <= 0) {
-            $this->redirect($this->themePathWithMessage($returnTo, 'error', '请选择要购买的 App Store 主题'));
+            $this->redirect($this->pathWithMessage($returnTo, 'error', '请选择要购买的 App Store 主题'));
         }
 
         $client = $this->makeAppStoreClient();
@@ -2226,7 +2082,7 @@ class AdminController extends Controller {
 
             $orderPayload = is_array($orderResponse['data'] ?? null) ? $orderResponse['data'] : [];
             if (!empty($orderPayload['owned'])) {
-                $this->redirect($this->themePathWithMessage($returnTo, 'success', '该主题已拥有授权，可以直接下载安装'));
+                $this->redirect($this->pathWithMessage($returnTo, 'success', '该主题已拥有授权，可以直接下载安装'));
             }
 
             $order = is_array($orderPayload['order'] ?? null) ? $orderPayload['order'] : [];
@@ -2262,9 +2118,9 @@ class AdminController extends Controller {
                 'created_at' => time(),
             ];
 
-            $this->redirect($this->themePathWithMessage($returnTo, 'success', '微信支付订单已创建，请在页面顶部查看支付链接'));
+            $this->redirect($this->pathWithMessage($returnTo, 'success', '微信支付订单已创建，请在页面顶部查看支付链接'));
         } catch (\RuntimeException $e) {
-            $this->redirect($this->themePathWithMessage($returnTo, 'error', $e->getMessage()));
+            $this->redirect($this->pathWithMessage($returnTo, 'error', $e->getMessage()));
         }
     }
 
@@ -2348,7 +2204,7 @@ class AdminController extends Controller {
         return $path . $query;
     }
 
-    private function themePathWithMessage(string $path, string $key, string $message): string {
+    private function pathWithMessage(string $path, string $key, string $message): string {
         $separator = str_contains($path, '?') ? '&' : '?';
         return $path . $separator . rawurlencode($key) . '=' . urlencode($message);
     }
@@ -2358,7 +2214,7 @@ class AdminController extends Controller {
             throw new \RuntimeException('默认主题不能删除');
         }
 
-        if ($theme === $this->settingModel->get('theme', 'default')) {
+        if ($theme === $this->settingModel()->get('theme', 'default')) {
             throw new \RuntimeException('当前启用主题不能删除');
         }
 
@@ -2388,7 +2244,7 @@ class AdminController extends Controller {
     private function makeAppStoreClient(): AppStoreClient {
         return new AppStoreClient(
             $this->defaultAppStoreApiBase(),
-            $this->settingModel->get('app_store_api_token', '')
+            $this->settingModel()->get('app_store_api_token', '')
         );
     }
 
@@ -2431,7 +2287,7 @@ class AdminController extends Controller {
      */
     private function getInstalledThemes(bool $validOnly = false): array {
         $themesDir = $this->getThemesDirectory();
-        $currentTheme = $this->settingModel->get('theme', 'default');
+        $currentTheme = $this->settingModel()->get('theme', 'default');
         $themes = [];
 
         if (!is_dir($themesDir)) {
@@ -2945,11 +2801,7 @@ class AdminController extends Controller {
      * 轮播图列表
      */
     public function sliderList(): void {
-        $sliders = $this->sliderModel->getAll();
-        // 为每个轮播图加载图片数量
-        foreach ($sliders as &$slider) {
-            $slider['item_count'] = count($this->sliderModel->getItems((int)$slider['id']));
-        }
+        $sliders = $this->sliderModel()->getAllWithItemCounts();
         $this->renderAdmin('轮播图管理', $this->renderView('admin/sliders/index', ['sliders' => $sliders]));
     }
 
@@ -2981,10 +2833,7 @@ class AdminController extends Controller {
             'sort_order' => (int)($_POST['sort_order'] ?? 0),
         ];
         
-        $sliderId = $this->sliderModel->create($sliderData);
-        
-        // 处理轮播图片
-        $this->processSliderItems($sliderId);
+        $this->sliderModel()->saveWithItems($sliderData, $this->getSliderItemsFromInput());
         
         $this->redirect('/admin/appearance/sliders');
     }
@@ -2994,7 +2843,7 @@ class AdminController extends Controller {
      */
     public function sliderEdit(): void {
         $id = (int)($_GET['id'] ?? 0);
-        $slider = $this->sliderModel->getWithItems($id);
+        $slider = $this->sliderModel()->getWithItems($id);
         if (!$slider) {
             $this->redirect('/admin/appearance/sliders');
         }
@@ -3013,7 +2862,7 @@ class AdminController extends Controller {
         csrf_check();
         
         $id = (int)($_GET['id'] ?? 0);
-        $slider = $this->sliderModel->getById($id);
+        $slider = $this->sliderModel()->getById($id);
         if (!$slider) {
             $this->redirect('/admin/appearance/sliders');
         }
@@ -3032,11 +2881,7 @@ class AdminController extends Controller {
             'sort_order' => (int)($_POST['sort_order'] ?? 0),
         ];
         
-        $this->sliderModel->update($id, $sliderData);
-        
-        // 处理轮播图片（先删除旧的，再添加新的）
-        $this->sliderModel->deleteAllItems($id);
-        $this->processSliderItems($id);
+        $this->sliderModel()->saveWithItems($sliderData, $this->getSliderItemsFromInput(), $id);
         
         $this->redirect('/admin/appearance/sliders');
     }
@@ -3048,7 +2893,7 @@ class AdminController extends Controller {
         csrf_check();
         $id = (int)($_POST['id'] ?? 0);
         if ($id) {
-            $this->sliderModel->delete($id);
+            $this->sliderModel()->delete($id);
         }
         $this->redirect('/admin/appearance/sliders?success=轮播图已删除');
     }
@@ -3056,7 +2901,8 @@ class AdminController extends Controller {
     /**
      * 处理轮播图片数据
      */
-    private function processSliderItems(int $sliderId): void {
+    private function getSliderItemsFromInput(): array {
+        $items = [];
         $images = $_POST['item_image'] ?? [];
         $titles = $_POST['item_title'] ?? [];
         $subtitles = $_POST['item_subtitle'] ?? [];
@@ -3079,8 +2925,9 @@ class AdminController extends Controller {
                 'status' => 'active',
             ];
             
-            $this->sliderModel->addItem($sliderId, $itemData);
+            $items[] = $itemData;
         }
+        return $items;
     }
 
     // --- Appearance / Menus Management (外观区块 - 菜单管理) ---
@@ -3091,7 +2938,7 @@ class AdminController extends Controller {
      * 模板区块配置页面
      */
     public function blockList(): void {
-        $theme = $this->settingModel->get('theme', 'default');
+        $theme = $this->settingModel()->get('theme', 'default');
         $definitions = get_block_definitions($theme);
         $userValues = get_user_block_values($theme);
 
@@ -3229,10 +3076,7 @@ class AdminController extends Controller {
      * 菜单列表
      */
     public function menuList(): void {
-        $menus = $this->menuModel->getAll();
-        foreach ($menus as &$menu) {
-            $menu['item_count'] = count($this->menuModel->getItems((int)$menu['id']));
-        }
+        $menus = $this->menuModel()->getAllWithItemCounts();
         $this->renderAdmin('菜单管理', $this->renderView('admin/menus/index', ['menus' => $menus]));
     }
 
@@ -3250,35 +3094,19 @@ class AdminController extends Controller {
     /**
      * 保存新菜单
      */
-    public function menuStore(): void {
-        csrf_check();
-        
-        $name = trim((string)($_POST['name'] ?? ''));
-        $slug = $this->normalizeSubmittedSlug((string)($_POST['slug'] ?? ''), $name);
-        
-        $menuData = [
-            'name' => $name,
-            'slug' => $slug,
-            'description' => trim((string)($_POST['description'] ?? '')),
-            'status' => $_POST['status'] ?? 'active',
-            'sort_order' => 0,
-        ];
-        
-        $menuId = $this->menuModel->create($menuData);
-        $this->redirect('/admin/appearance/menus/edit?id=' . $menuId . '&success=' . urlencode('菜单已创建，请添加菜单项'));
-    }
+    public function menuStore(): void { $this->saveMenu(); }
 
     /**
      * 编辑菜单页面
      */
     public function menuEdit(): void {
         $id = (int)($_GET['id'] ?? 0);
-        $menu = $this->menuModel->getWithItems($id, false);
+        $menu = $this->menuModel()->getWithItems($id, false);
         if (!$menu) {
             $this->redirect('/admin/appearance/menus');
         }
         
-        $flatItems = $this->menuModel->getItems((int)$menu['id']);
+        $flatItems = $menu['items'];
         
         $this->renderAdmin('编辑菜单', $this->renderView('admin/menus/form', [
             'action' => '/admin/appearance/menus/edit?id=' . $id,
@@ -3290,90 +3118,29 @@ class AdminController extends Controller {
     /**
      * 更新菜单 - 支持 JSON 树形结构提交
      */
-    public function menuUpdate(): void {
-        csrf_check();
-        
-        $id = (int)($_GET['id'] ?? 0);
-        $menu = $this->menuModel->getById($id);
-        if (!$menu) {
-            $this->redirect('/admin/appearance/menus');
-        }
-        
-        // 更新菜单基本信息
-        $name = trim((string)($_POST['name'] ?? ''));
-        $slug = $this->normalizeSubmittedSlug((string)($_POST['slug'] ?? ''), $name);
-        
-        $menuData = [
-            'name' => $name,
-            'slug' => $slug,
-            'description' => trim((string)($_POST['description'] ?? '')),
-            'status' => $_POST['status'] ?? 'active',
-            'sort_order' => 0,
-        ];
-        $this->menuModel->update($id, $menuData);
-        
-        // 处理 JSON 格式的菜单项数据
-        $jsonItems = $_POST['menu_items_json'] ?? '';
-        if ($jsonItems !== '') {
-            $treeItems = json_decode($jsonItems, true);
-            if (is_array($treeItems)) {
-                // 收集现有项 ID
-                $existingItems = $this->menuModel->getItems($id);
-                $existingIds = array_column($existingItems, 'id');
-                $processedIds = [];
-                
-                // 递归处理树形结构
-                $this->processMenuItemsTree($id, $treeItems, 0, $processedIds);
-                
-                // 删除不再存在的菜单项
-                foreach ($existingIds as $existingId) {
-                    if (!in_array((int)$existingId, $processedIds)) {
-                        $this->menuModel->deleteItem((int)$existingId);
-                    }
-                }
-            }
-        }
-        
-        $this->redirect('/admin/appearance/menus/edit?id=' . $id . '&success=' . urlencode('菜单已保存'));
-    }
+    public function menuUpdate(): void { $this->saveMenu((int)($_GET['id'] ?? 0)); }
 
-    /**
-     * 递归处理菜单项树形结构
-     */
-    private function processMenuItemsTree(int $menuId, array $items, int $parentId, array &$processedIds): void {
-        foreach ($items as $sortOrder => $item) {
-            $title = trim((string)($item['title'] ?? ''));
-            $url = trim((string)($item['url'] ?? ''));
-            if ($title === '' || $url === '') {
-                continue;
-            }
-            
-            $itemData = [
-                'title' => $title,
-                'url' => $url,
-                'target' => $item['target'] ?? '_self',
-                'css_class' => $item['css_class'] ?? '',
-                'sort_order' => $sortOrder,
-                'parent_id' => $parentId,
-            ];
-            
-            $itemId = (int)($item['id'] ?? 0);
-            
-            if ($itemId > 0) {
-                // 更新已存在的菜单项
-                $this->menuModel->updateItem($itemId, $itemData);
-                $processedIds[] = $itemId;
-            } else {
-                // 新增菜单项（ID 为负数或 0 表示新建）
-                $itemId = $this->menuModel->addItem($menuId, array_merge($itemData, ['status' => 'active']));
-                $processedIds[] = $itemId;
-            }
-            
-            // 处理子项
-            if (!empty($item['children']) && is_array($item['children'])) {
-                $this->processMenuItemsTree($menuId, $item['children'], $itemId, $processedIds);
-            }
-        }
+    private function saveMenu(?int $id = null): void {
+        csrf_check();
+        if ($id !== null && !$this->menuModel()->getById($id)) $this->redirect('/admin/appearance/menus');
+        $name = trim((string)($_POST['name'] ?? ''));
+        $data = [
+            'name' => $name,
+            'slug' => $this->normalizeSubmittedSlug((string)($_POST['slug'] ?? ''), $name),
+            'description' => trim((string)($_POST['description'] ?? '')),
+            'status' => $_POST['status'] ?? 'active', 'sort_order' => 0,
+        ];
+        $jsonItems = $_POST['menu_items_json'] ?? '';
+        $items = $jsonItems === '' ? null : json_decode($jsonItems, true);
+        if ($jsonItems !== '' && !is_array($items)) throw new \RuntimeException('菜单项格式无效');
+        $isCreate = $id === null;
+        if ($isCreate) $id = $this->menuModel()->createWithItems($data, $items);
+        else $this->menuModel()->saveWithItems($id, $data, $items);
+        $path = isset($_POST['save_action'])
+            ? \App\Core\AdminForm::savedPath('/admin/appearance/menus', '/admin/appearance/menus/edit', $id, $_POST, 'continue')
+            : '/admin/appearance/menus/edit?id=' . $id;
+        $message = $isCreate ? ($items === null ? '菜单已创建，请添加菜单项' : '菜单已创建') : '菜单已保存';
+        $this->redirect($this->pathWithMessage($path, 'success', $message));
     }
 
     /**
@@ -3383,7 +3150,7 @@ class AdminController extends Controller {
         csrf_check();
         $id = (int)($_POST['id'] ?? 0);
         if ($id) {
-            $this->menuModel->delete($id);
+            $this->menuModel()->delete($id);
         }
         $this->redirect('/admin/appearance/menus?success=菜单已删除');
     }

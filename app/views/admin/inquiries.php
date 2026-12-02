@@ -1,3 +1,4 @@
+<?php $returnPath = $returnPath ?? '/admin/inquiries'; ?>
 <!-- 页面头部 -->
 <div class="page-header">
     <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -7,7 +8,7 @@
                     <span class="inline-flex h-5 w-5 items-center justify-center mr-2"><i class="fas fa-file-invoice"></i></span>
                     询单管理
                 </h1>
-                <p class="mt-1 text-sm text-white/80">共收到 <?= count($inquiries) ?> 条询单</p>
+                <p class="mt-1 text-sm text-white/80">共收到 <?= (int)($pagination['total'] ?? count($inquiries)) ?> 条询单</p>
             </div>
         </div>
         <div class="header-actions flex items-center gap-3">
@@ -136,7 +137,7 @@
                             </td>
                             <td>
                                 <div class="flex flex-wrap gap-2">
-                                    <a href="<?= url('/admin/inquiries/detail?id=' . (int)$row['id']) ?>" class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-50 text-cyan-700 transition hover:bg-cyan-100" title="查看详情">
+                                    <a href="<?= h(url('/admin/inquiries/detail?id=' . (int)$row['id'] . '&return_to=' . rawurlencode($returnPath))) ?>" class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-50 text-cyan-700 transition hover:bg-cyan-100" title="查看详情">
                                         <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-eye"></i></span>
                                     </a>
                                     <div class="group relative">
@@ -144,25 +145,25 @@
                                             <span class="inline-flex h-4 w-4 items-center justify-center"><i class="fas fa-ellipsis-v"></i></span>
                                         </button>
                                         <div class="invisible absolute right-0 top-full z-20 mt-2 w-52 translate-y-1 rounded-2xl border border-slate-200 bg-white p-2 opacity-0 shadow-xl transition duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">
-                                            <a href="<?= url('/admin/inquiries/detail?id=' . (int)$row['id']) ?>" class="flex items-center rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">
+                                            <a href="<?= h(url('/admin/inquiries/detail?id=' . (int)$row['id'] . '&return_to=' . rawurlencode($returnPath))) ?>" class="flex items-center rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">
                                                 <span class="inline-flex h-4 w-4 items-center justify-center text-sky-600 mr-2"><i class="fas fa-eye"></i></span>
                                                 查看详情
                                             </a>
                                             <div class="my-1 h-px bg-slate-200"></div>
-                                            <button type="button" data-post-action="<?= url('/admin/inquiries/status') ?>" data-post-payload="<?= h(json_encode(['id' => (int)$row['id'], 'status' => 'contacted'])) ?>" class="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">
+                                            <button type="button" data-post-action="<?= url('/admin/inquiries/status') ?>" data-post-payload="<?= h(json_encode(['return_to' => $returnPath, 'id' => (int)$row['id'], 'status' => 'contacted'])) ?>" class="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">
                                                 <span class="inline-flex h-4 w-4 items-center justify-center text-sky-600 mr-2"><i class="fas fa-phone"></i></span>
                                                 标记为已联系
                                             </button>
-                                            <button type="button" data-post-action="<?= url('/admin/inquiries/status') ?>" data-post-payload="<?= h(json_encode(['id' => (int)$row['id'], 'status' => 'quoted'])) ?>" class="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">
+                                            <button type="button" data-post-action="<?= url('/admin/inquiries/status') ?>" data-post-payload="<?= h(json_encode(['return_to' => $returnPath, 'id' => (int)$row['id'], 'status' => 'quoted'])) ?>" class="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">
                                                 <span class="inline-flex h-4 w-4 items-center justify-center text-emerald-600 mr-2"><i class="fas fa-file-invoice-dollar"></i></span>
                                                 标记为已报价
                                             </button>
-                                            <button type="button" data-post-action="<?= url('/admin/inquiries/status') ?>" data-post-payload="<?= h(json_encode(['id' => (int)$row['id'], 'status' => 'closed'])) ?>" class="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">
+                                            <button type="button" data-post-action="<?= url('/admin/inquiries/status') ?>" data-post-payload="<?= h(json_encode(['return_to' => $returnPath, 'id' => (int)$row['id'], 'status' => 'closed'])) ?>" class="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">
                                                 <span class="inline-flex h-4 w-4 items-center justify-center text-slate-500 mr-2"><i class="fas fa-check-circle"></i></span>
                                                 标记为已关闭
                                             </button>
                                             <div class="my-1 h-px bg-slate-200"></div>
-                                            <button type="button" data-post-action="<?= url('/admin/inquiries/delete') ?>" data-post-payload="<?= h(json_encode(['id' => (int)$row['id']])) ?>" class="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-sm font-medium text-rose-600 transition hover:bg-rose-50" data-confirm-message="确定要删除此询单吗？">
+                                            <button type="button" data-post-action="<?= url('/admin/inquiries/delete') ?>" data-post-payload="<?= h(json_encode(['return_to' => $returnPath, 'id' => (int)$row['id']])) ?>" class="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-sm font-medium text-rose-600 transition hover:bg-rose-50" data-confirm-message="确定要删除此询单吗？">
                                                 <span class="inline-flex h-4 w-4 items-center justify-center mr-2"><i class="fas fa-trash"></i></span>
                                                 删除询单
                                             </button>
@@ -177,3 +178,5 @@
         </div>
     </div>
 <?php endif; ?>
+
+<?php require APP_ROOT . '/app/views/admin/partials/pagination.php'; ?>

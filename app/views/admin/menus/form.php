@@ -8,29 +8,12 @@
 $isEdit = $menu !== null;
 $title = $isEdit ? '编辑菜单：' . h($menu['name']) : '新建菜单';
 
-// 构建树形结构供 JS 使用
-$treeItems = [];
-$grouped = [];
-foreach ($flatItems as $item) {
-    $pid = (int)($item['parent_id'] ?? 0);
-    $grouped[$pid][] = $item;
-}
-function buildItemTree(array $grouped, int $parentId = 0): array {
-    $tree = [];
-    foreach (($grouped[$parentId] ?? []) as $item) {
-        $node = [
-            'id'         => (int)$item['id'],
-            'title'      => $item['title'],
-            'url'        => $item['url'],
-            'target'     => $item['target'] ?? '_self',
-            'css_class'  => $item['css_class'] ?? '',
-            'children'   => buildItemTree($grouped, (int)$item['id']),
-        ];
-        $tree[] = $node;
-    }
-    return $tree;
-}
-$treeItems = buildItemTree($grouped);
+$nodes = array_map(static fn(array $item): array => [
+    'id' => (int)$item['id'], 'parent_id' => (int)($item['parent_id'] ?? 0),
+    'title' => $item['title'], 'url' => $item['url'], 'target' => $item['target'] ?? '_self',
+    'css_class' => $item['css_class'] ?? '',
+], $flatItems);
+$treeItems = \App\Core\Tree::build($nodes, 0, false, true);
 ?>
 
 <style>
@@ -139,7 +122,6 @@ $treeItems = buildItemTree($grouped);
         </div>
 
         <!-- 菜单项管理 - 可视化拖拽 -->
-        <?php if ($isEdit): ?>
         <div class="bg-slate-50 rounded-xl p-5 border border-slate-200 mb-6">
             <div class="flex items-center justify-between mb-4">
                 <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
@@ -166,20 +148,7 @@ $treeItems = buildItemTree($grouped);
                 <p class="text-sm text-slate-400">点击上方「添加菜单项」开始构建菜单</p>
             </div>
         </div>
-        <?php else: ?>
-        <div class="bg-slate-50 rounded-xl p-5 border border-slate-200 mb-6">
-            <div class="flex items-center justify-between mb-4">
-                <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
-                    <i class="fas fa-list text-indigo-500"></i>
-                    菜单项
-                </h2>
-            </div>
-            <div class="p-4 bg-amber-50 border border-amber-200 rounded-xl text-amber-700 text-center">
-                <i class="fas fa-info-circle mr-2"></i>
-                请先保存菜单基本信息，然后可以添加和管理菜单项
-            </div>
-        </div>
-        <?php endif; ?>
+
 
         <!-- 隐藏字段存放序列化菜单数据 -->
         <input type="hidden" name="menu_items_json" id="menuItemsJson" value="">
@@ -190,11 +159,7 @@ $treeItems = buildItemTree($grouped);
                class="px-6 py-2.5 text-slate-700 font-medium bg-slate-100 rounded-xl hover:bg-slate-200 transition-colors">
                 返回列表
             </a>
-            <button type="submit"
-                    class="px-6 py-2.5 bg-indigo-600 text-white font-medium rounded-xl hover:bg-indigo-700 transition-colors shadow-lg shadow-indigo-500/25">
-                <i class="fas fa-save mr-2"></i>
-                保存菜单
-            </button>
+            <?php $defaultSaveAction = 'continue'; include __DIR__ . '/../partials/save-actions.php'; ?>
         </div>
     </form>
 </div>
@@ -257,13 +222,8 @@ $treeItems = buildItemTree($grouped);
 
 <script>
 (function() {
-    const isEdit = <?= $isEdit ? 'true' : 'false' ?>;
-    if (!isEdit) {
-        return;
-    }
-
     // ============ 数据 ============
-    let menuItems = <?= json_encode($treeItems, JSON_UNESCAPED_UNICODE) ?>;
+    let menuItems = <?= json_encode($treeItems, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
     let tempIdCounter = 0;
     const menuId = <?= (int)($menu['id'] ?? 0) ?>;
 

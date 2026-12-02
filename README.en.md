@@ -182,11 +182,22 @@ npm ci
 npm run build:admin-css
 ```
 
-Run syntax checks for changed PHP files before submitting. If you modify the admin navigation, run the existing smoke test:
+Run syntax checks for changed PHP files before submitting. The repository includes regression tests for transactional saves, incremental media indexing, upload compatibility, installation cleanup, pagination, grouped counts, lazy initialization, shared forms, and request-local caches:
 
 ```bash
-php tests/admin_navigation_smoke.php
+php tests/core/transactions.php
+php tests/core/media.php
+php tests/core/lists.php
+php tests/core/common.php
+php tests/core/http.php
+node tests/core/request.mjs
 ```
+
+The tests use disposable sites and databases. The HTTP suite starts a temporary server on `127.0.0.1` to exercise real multipart requests, subdirectory redirects, plugin events, and package installation. Store downloads use a local test double; no external service is contacted. List regressions cover legacy APIs/themes, return paths, and conditional assets.
+
+Common-flow checks cover settings/block reuse, cache invalidation after writes and rollbacks, tree compatibility, complete menu creation, and hidden home blocks avoiding content queries. The request utility tests require only Node.js and cover CSRF, error parsing, duplicate submissions, and stale responses.
+
+Optional browser checks: with Playwright and Chromium/Chrome available, run `SHOPAGG_BROWSER_TEST=1 php tests/core/http.php`. Set `PLAYWRIGHT_NODE_MODULES` and `CHROME_PATH` to use an existing dependency directory/browser. These checks exercise rich-text input, sorter initialization, page navigation, repeated picker selection, out-of-order responses, partial upload failures, complete menu creation, and save-and-continue actions; external requests are blocked.
 
 See the [developer documentation](https://shopagg.org/developer) and [operations guide](https://shopagg.org/developer/operations) for coding conventions and release validation.
 

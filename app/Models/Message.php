@@ -8,6 +8,10 @@ class Message extends BaseModel {
         return $this->fetchAll("SELECT * FROM messages ORDER BY id DESC");
     }
 
+    public function getPage(int $page = 1, int $perPage = 20): array {
+        return $this->fetchPage('SELECT * FROM messages ORDER BY id DESC', 'SELECT COUNT(*) AS total FROM messages', [], $page, $perPage);
+    }
+
     public function getById(int $id): ?array {
         return $this->fetchOne("SELECT * FROM messages WHERE id = :id", [':id' => $id]);
     }

@@ -1,3 +1,4 @@
+<?php $returnPath = $returnPath ?? '/admin/messages'; ?>
 <!-- 页面头部 -->
 <div class="page-header bg-indigo-600">
     <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -14,7 +15,7 @@
             </p>
         </div>
         <div class="header-actions">
-            <a href="<?= url('/admin/messages') ?>" class="inline-flex items-center justify-center gap-2 rounded-xl border border-white/35 bg-white/10 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/20">
+            <a href="<?= h(url($returnPath)) ?>" class="inline-flex items-center justify-center gap-2 rounded-xl border border-white/35 bg-white/10 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/20">
                 <i class="fas fa-arrow-left text-xs"></i>
                 <span>返回列表</span>
             </a>
@@ -147,7 +148,7 @@
 
             <button type="button"
                 data-post-action="<?= url('/admin/messages/delete') ?>"
-                data-post-payload="<?= h(json_encode(['id' => (int)$message['id']])) ?>"
+                data-post-payload="<?= h(json_encode(['return_to' => $returnPath, 'id' => (int)$message['id']])) ?>"
                 class="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-600 transition hover:bg-rose-100"
                 data-confirm-message="确定要删除此留言吗？此操作不可恢复。">
                 <i class="fas fa-trash text-xs"></i>

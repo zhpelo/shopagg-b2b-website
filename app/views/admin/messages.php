@@ -1,3 +1,4 @@
+<?php $returnPath = $returnPath ?? '/admin/messages'; ?>
 <!-- 页面头部 -->
 <div class="page-header">
     <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -7,7 +8,7 @@
                     <span class="inline-flex h-5 w-5 items-center justify-center mr-2"><i class="fas fa-comment-dots"></i></span>
                     联系留言
                 </h1>
-                <p class="mt-1 text-sm text-white/80">共收到 <?= count($messages) ?> 条留言</p>
+                <p class="mt-1 text-sm text-white/80">共收到 <?= (int)($pagination['total'] ?? count($messages)) ?> 条留言</p>
             </div>
         </div>
     </div>
@@ -86,10 +87,10 @@
                             </td>
                             <td>
                                 <div class="flex flex-wrap gap-2">
-                                    <a href="<?= url('/admin/messages/detail?id=' . (int)$row['id']) ?>" class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-50 text-cyan-700 transition hover:bg-cyan-100" title="查看详情">
+                                    <a href="<?= h(url('/admin/messages/detail?id=' . (int)$row['id'] . '&return_to=' . rawurlencode($returnPath))) ?>" class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-50 text-cyan-700 transition hover:bg-cyan-100" title="查看详情">
                                         <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-eye"></i></span>
                                     </a>
-                                    <button type="button" data-post-action="<?= url('/admin/messages/delete') ?>" data-post-payload="<?= h(json_encode(['id' => (int)$row['id']])) ?>" class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-rose-50 text-rose-600 transition hover:bg-rose-100" title="删除" data-confirm-message="确定要删除此留言吗？">
+                                    <button type="button" data-post-action="<?= url('/admin/messages/delete') ?>" data-post-payload="<?= h(json_encode(['return_to' => $returnPath, 'id' => (int)$row['id']])) ?>" class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-rose-50 text-rose-600 transition hover:bg-rose-100" title="删除" data-confirm-message="确定要删除此留言吗？">
                                         <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-trash"></i></span>
                                     </button>
                                 </div>
@@ -101,3 +102,5 @@
         </div>
     </div>
 <?php endif; ?>
+
+<?php require APP_ROOT . '/app/views/admin/partials/pagination.php'; ?>

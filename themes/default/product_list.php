@@ -154,6 +154,7 @@ if (!function_exists('renderProductCategoryList')) {
                         <?php endforeach; ?>
                     </div>
                 <?php endif; ?>
+                <?php include __DIR__ . '/partials/pagination.php'; ?>
             </div>
         </div>
     </div>

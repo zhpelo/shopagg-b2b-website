@@ -8,17 +8,17 @@
 $products = $products ?? [];
 $homeBlockVisible = static fn(string $blockKey): bool => block($blockKey, 'is_visible', 'yes') !== 'no';
 $selectedProductIds = trim((string)block('home_featured', 'product_ids'));
-$selectedProducts = $selectedProductIds !== '' ? get_products_by_ids($selectedProductIds, true) : [];
+$selectedProducts = $homeBlockVisible('home_featured') && $selectedProductIds !== '' ? get_products_by_ids($selectedProductIds, true) : [];
 foreach ($selectedProducts as &$selectedProduct) {
     $selectedProduct['url'] = url('/product/' . ($selectedProduct['slug'] ?? $selectedProduct['id']));
 }
 unset($selectedProduct);
-$featuredProducts = !empty($selectedProducts) ? $selectedProducts : get_products(['limit' => lighthouse_theme_limit('home_featured', 8)]);
+$featuredProducts = $homeBlockVisible('home_featured') ? (!empty($selectedProducts) ? $selectedProducts : get_products(['limit' => lighthouse_theme_limit('home_featured', 8)])) : [];
 $featuredProducts = array_slice($featuredProducts, 0, lighthouse_theme_limit('home_featured', 8));
-$cases = get_cases(['limit' => lighthouse_theme_limit('home_cases', 6)]);
-$latestPosts = get_posts(['limit' => lighthouse_theme_limit('home_articles', 3), 'type' => 'post']);
+$cases = $homeBlockVisible('home_cases') ? get_cases(['limit' => lighthouse_theme_limit('home_cases', 6)]) : [];
+$latestPosts = $homeBlockVisible('home_articles') ? get_posts(['limit' => lighthouse_theme_limit('home_articles', 3), 'type' => 'post']) : [];
 $heroSliderSlug = trim((string)block('home_hero', 'slider_slug'));
-$carouselProducts = get_carousel_products(3, $heroSliderSlug !== '' ? $heroSliderSlug : 'home-hero');
+$carouselProducts = $homeBlockVisible('home_hero') ? get_carousel_products(3, $heroSliderSlug !== '' ? $heroSliderSlug : 'home-hero') : [];
 $heroAutoplay = block('home_hero', 'autoplay', 'yes') === 'yes';
 $heroShowOverlay = block('home_hero', 'show_overlay', 'yes') !== 'no';
 $companyShowJson = $site['company_show_json'] ?? '[]';

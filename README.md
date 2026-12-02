@@ -184,17 +184,24 @@ npm ci
 npm run build:admin-css
 ```
 
-提交 PHP 改动前，至少运行相关语法检查；修改后台导航后可运行现有冒烟测试：
+提交 PHP 改动前，至少运行相关语法检查。
+
+保存事务、媒体索引、上传兼容、安装清理、分页、批量计数、按需初始化、公共表单和请求缓存的回归测试已纳入仓库：
 
 ```bash
-php tests/admin_navigation_smoke.php
+php tests/core/transactions.php
+php tests/core/media.php
+php tests/core/lists.php
+php tests/core/common.php
+php tests/core/http.php
+node tests/core/request.mjs
 ```
 
-插件安装、更新与恢复流程可在隔离的临时目录中验证：
+这些测试只使用自动清理的临时站点和数据库。HTTP 测试会启动仅监听 `127.0.0.1` 的临时 PHP 服务，以验证真实 multipart 上传、子目录部署、插件事件与安装重定向；远程商店请求使用本地测试替身，不连接外部服务。分页测试还验证旧模型接口、旧主题、筛选返回路径和资源加载。
 
-```bash
-php tests/plugin_installation_smoke.php
-```
+公共逻辑测试验证设置/区块读取复用、写入及事务回滚后的缓存失效、分类/菜单树结构、菜单一次创建和首页隐藏区块不查询内容。请求工具测试只需 Node.js，无额外依赖，覆盖 CSRF、错误解析、防重复提交与过期响应丢弃。
+
+可选浏览器回归：环境已有 Playwright 和 Chromium/Chrome 时运行 `SHOPAGG_BROWSER_TEST=1 php tests/core/http.php`。可通过 `PLAYWRIGHT_NODE_MODULES` 指定依赖目录、`CHROME_PATH` 指定浏览器路径；测试覆盖富文本输入、排序初始化、分页点击、选择器重复打开及乱序响应、部分上传失败、菜单一次创建和保存后继续编辑，拦截外部请求。
 
 更完整的开发约定与运维验收步骤见[开发文档](https://shopagg.org/developer)和[运维文档](https://shopagg.org/developer/operations)。
 

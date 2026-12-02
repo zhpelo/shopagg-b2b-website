@@ -39,6 +39,11 @@ try {
     define('APP_VERSION', $version[1]);
     \App\Plugins\PluginOperationLock::beginRequest();
     switch ($command) {
+        case 'media:reindex':
+            $result = (new \App\Core\MediaManager())->rebuildIndex();
+            echo json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) . "\n";
+            break;
+
         case 'plugin:make':
             $id = sanitize_slug_input((string)($args[0] ?? ''));
             if ($id === '') throw new RuntimeException('用法：php shopagg plugin:make <plugin-id>');
@@ -119,6 +124,7 @@ try {
             echo "  php shopagg plugin:enable <plugin-id>\n";
             echo "  php shopagg plugin:disable <plugin-id>\n";
             echo "  php shopagg plugin:jobs [limit]\n\n";
+            echo "  php shopagg media:reindex  (同步外部导入、修改或删除的媒体文件)\n\n";
             echo "校验范围：插件结构、PHP 语法及环境满足时的类契约；不执行插件业务测试。\n";
             break;
 

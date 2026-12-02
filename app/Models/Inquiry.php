@@ -5,26 +5,24 @@ namespace App\Models;
 
 class Inquiry extends BaseModel {
     public function getList(array $params = []): array {
-        $where = "WHERE 1=1";
+        [$from, $bindings] = $this->listQuery($params);
+        return $this->fetchAll('SELECT inquiries.*, products.title AS product_title' . $from . ' ORDER BY inquiries.id DESC', $bindings);
+    }
+
+    public function getPage(array $params = [], int $page = 1, int $perPage = 20): array {
+        [$from, $bindings] = $this->listQuery($params);
+        return $this->fetchPage('SELECT inquiries.*, products.title AS product_title' . $from . ' ORDER BY inquiries.id DESC',
+            'SELECT COUNT(*) AS total' . $from, $bindings, $page, $perPage);
+    }
+
+    private function listQuery(array $params): array {
+        $from = ' FROM inquiries LEFT JOIN products ON products.id = inquiries.product_id';
+        $bindings = [];
         if (!empty($params['status'])) {
-            $where .= " AND inquiries.status = :status";
+            $from .= ' WHERE inquiries.status = :status';
+            $bindings[':status'] = $params['status'];
         }
-        
-        $sql = "SELECT inquiries.*, products.title AS product_title 
-                FROM inquiries LEFT JOIN products ON products.id = inquiries.product_id 
-                $where
-                ORDER BY inquiries.id DESC";
-        
-        $stmt = $this->db->prepare($sql);
-        if (!empty($params['status'])) {
-            $stmt->bindValue(':status', $params['status']);
-        }
-        
-        $res = $stmt->execute();
-        if (!$res) return [];
-        $items = [];
-        while ($row = $res->fetchArray(SQLITE3_ASSOC)) { $items[] = $row; }
-        return $items;
+        return [$from, $bindings];
     }
 
     public function getById(int $id): ?array {

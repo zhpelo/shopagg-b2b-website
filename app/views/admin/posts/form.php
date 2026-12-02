@@ -4,7 +4,7 @@ $categories = $categories ?? [];
 $contentConfig = $contentConfig ?? [];
 $singular = $contentConfig['singular'] ?? '内容';
 $icon = $contentConfig['icon'] ?? 'file-lines';
-$indexUrl = $contentConfig['index_url'] ?? '/admin/posts';
+$indexUrl = $returnPath ?? $contentConfig['index_url'] ?? '/admin/posts';
 $showCategories = (bool)($contentConfig['show_categories'] ?? false);
 $categoryManageUrl = $contentConfig['category_manage_url'] ?? null;
 $categoryManageLabel = $contentConfig['category_manage_label'] ?? '';
@@ -31,7 +31,7 @@ $tips = $contentConfig['tips'] ?? [];
             </div>
         </div>
         <div class="header-actions flex items-center gap-3">
-            <a href="<?= url($indexUrl) ?>" class="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold shadow-sm transition hover:bg-slate-50 <?= h($accentTextClass) ?>">
+            <a href="<?= h(url($indexUrl)) ?>" class="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold shadow-sm transition hover:bg-slate-50 <?= h($accentTextClass) ?>">
                 <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-arrow-left"></i></span>
                 <span>返回列表</span>
             </a>
@@ -40,6 +40,7 @@ $tips = $contentConfig['tips'] ?? [];
 </div>
 
 <form method="post" action="<?= h(url($action)) ?>">
+    <input type="hidden" name="return_to" value="<?= h($indexUrl) ?>">
     <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
 
     <div class="grid gap-6 xl:grid-cols-12">
@@ -145,11 +146,8 @@ $tips = $contentConfig['tips'] ?? [];
                 <hr class="my-6">
 
                 <div class="space-y-3">
-                    <button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold text-white transition hover:-translate-y-0.5 <?= h($primaryButtonClass) ?>">
-                        <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-save"></i></span>
-                        <span><?= h($isEdit ? '保存修改' : ($contentConfig['publish_button_create'] ?? ('发布' . $singular))) ?></span>
-                    </button>
-                    <a href="<?= url($indexUrl) ?>" class="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
+                    <?php include __DIR__ . '/../partials/save-actions.php'; ?>
+                    <a href="<?= h(url($indexUrl)) ?>" class="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
                         <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-times"></i></span>
                         <span>取消</span>
                     </a>

@@ -8,13 +8,13 @@ $baseUrl = $base_url ?? ($isPost ? '/admin/post-categories' : '/admin/product-ca
 $backUrl = $isPost ? '/admin/posts' : '/admin/products';
 
 // 递归渲染树形结构
-function renderCategoryTree($items, $type, $themeColor, $icon, $categoryModel, $baseUrl)
+function renderCategoryTree($items, $type, $themeColor, $icon, $itemCounts, $baseUrl)
 {
     if (empty($items)) return;
     foreach ($items as $row):
         $level = $row['level'] ?? 0;
         $hasChildren = !empty($row['children']);
-        $itemCount = $categoryModel->countItems((int)$row['id'], $type);
+        $itemCount = ($itemCounts[(int)$row['id']] ?? 0);
 ?>
         <tr class="category-row level-<?= $level ?>" data-id="<?= (int)$row['id'] ?>" data-parent="<?= (int)$row['parent_id'] ?>">
             <td>
@@ -65,7 +65,7 @@ function renderCategoryTree($items, $type, $themeColor, $icon, $categoryModel, $
 <?php
         // 递归渲染子分类
         if ($hasChildren) {
-            renderCategoryTree($row['children'], $type, $themeColor, $icon, $categoryModel, $baseUrl);
+            renderCategoryTree($row['children'], $type, $themeColor, $icon, $itemCounts, $baseUrl);
         }
     endforeach;
 }
@@ -137,9 +137,7 @@ $totalCount = countTotalCategories($categories);
                 </thead>
                 <tbody>
                     <?php
-                    global $categoryModel;
-                    $categoryModel = new \App\Models\Category();
-                    renderCategoryTree($categories, $type, $themeColor, $icon, $categoryModel, $baseUrl);
+                    renderCategoryTree($categories, $type, $themeColor, $icon, $itemCounts, $baseUrl);
                     ?>
                 </tbody>
             </table>

@@ -20,6 +20,11 @@ window.tailwind.config = {
 };
 
 (function () {
+    const api = window.AdminRequest;
+    const productSearchRequest = api.latest();
+    const mediaSearchRequest = api.latest();
+    let productSelectorSession = 0;
+
     const root = document.documentElement;
     window.APP_BASE_PATH = root.dataset.appBasePath || '';
     window.ADMIN_CSRF_TOKEN = root.dataset.adminCsrf || '';
@@ -86,6 +91,7 @@ window.tailwind.config = {
     }
 
     function submitPostAction(target) {
+        if (target.dataset.adminSubmitting === 'true') return;
         const action = target.dataset.postAction || '';
         if (!action) {
             return;
@@ -113,7 +119,8 @@ window.tailwind.config = {
         });
 
         document.body.appendChild(form);
-        form.submit();
+        target.dataset.adminSubmitting = 'true';
+        api.submitForm(form);
     }
 
     function parseProductSelectorIds(value) {
@@ -336,13 +343,8 @@ ${productSelectorThumb(product, 'h-12 w-14')}
         }
 
         try {
-            const response = await fetch(productSelectorSearchUrl(), {
-                headers: { 'Accept': 'application/json' }
-            });
-            const payload = await response.json();
-            if (!response.ok || !payload.success) {
-                throw new Error(payload.message || '商品加载失败');
-            }
+            const payload = await productSearchRequest.request(productSelectorSearchUrl(), {errorMessage: '商品加载失败'});
+            if (payload === null) return;
 
             productSelectorState.products = Array.isArray(payload.products) ? payload.products : [];
             productSelectorState.total = Number(payload.pagination?.total || 0);
@@ -364,17 +366,13 @@ ${productSelectorThumb(product, 'h-12 w-14')}
             return [];
         }
 
-        const response = await fetch(productSelectorIdsUrl(normalized), {
-            headers: { 'Accept': 'application/json' }
-        });
-        const payload = await response.json();
-        if (!response.ok || !payload.success) {
-            throw new Error(payload.message || '商品加载失败');
-        }
+        const payload = await api.request(productSelectorIdsUrl(normalized), {errorMessage: '商品加载失败'});
         return Array.isArray(payload.products) ? payload.products : [];
     }
 
     function openProductSelector(callback, options = {}) {
+        const session = ++productSelectorSession;
+        initProductSelectorModal();
         const modal = document.getElementById('product-selector-modal');
         if (!modal) {
             return;
@@ -411,6 +409,7 @@ ${productSelectorThumb(product, 'h-12 w-14')}
         if (selectedIds.length) {
             fetchProductsByIds(selectedIds)
                 .then((products) => {
+                    if (session !== productSelectorSession) return;
                     products.forEach((product) => {
                         const id = Number(product.id);
                         if (id > 0) {
@@ -419,11 +418,14 @@ ${productSelectorThumb(product, 'h-12 w-14')}
                     });
                     renderProductSelector();
                 })
-                .catch((error) => setProductSelectorMessage(error.message || '已选商品加载失败', 'error'));
+                .catch((error) => { if (session === productSelectorSession) setProductSelectorMessage(error.message || '已选商品加载失败', 'error'); });
         }
     }
 
     function closeProductSelectorModal() {
+        productSelectorSession++;
+        productSearchRequest.cancel();
+        window.clearTimeout(productSelectorState.fetchTimer);
         const modal = document.getElementById('product-selector-modal');
         if (modal) {
             modal.classList.remove('flex');
@@ -514,9 +516,10 @@ ${productSelectorThumb(product, 'h-11 w-12')}
 
     function initProductSelectorModal() {
         const modal = document.getElementById('product-selector-modal');
-        if (!modal) {
+        if (!modal || modal.dataset.initialized === 'true') {
             return;
         }
+        modal.dataset.initialized = 'true';
 
         modal.querySelectorAll('[data-product-selector-close]').forEach((button) => {
             button.addEventListener('click', closeProductSelectorModal);
@@ -525,6 +528,7 @@ ${productSelectorThumb(product, 'h-11 w-12')}
         const search = document.getElementById('product-selector-search');
         if (search) {
             search.addEventListener('input', () => {
+                productSearchRequest.cancel();
                 window.clearTimeout(productSelectorState.fetchTimer);
                 productSelectorState.fetchTimer = window.setTimeout(() => {
                     productSelectorState.q = search.value.trim();
@@ -1107,15 +1111,8 @@ ${iconHtml}
 `;
 
         try {
-            const res = await fetch(mediaLibraryApiUrl(), {
-                headers: {
-                    Accept: 'application/json'
-                }
-            });
-            const payload = await res.json();
-            if (!res.ok || payload.success === false) {
-                throw new Error(payload?.data?.messages?.[0] || '媒体库加载失败');
-            }
+            const payload = await mediaSearchRequest.request(mediaLibraryApiUrl(), {errorMessage: '媒体库加载失败'});
+            if (payload === null) return;
             renderMediaLibrary(payload);
         } catch (err) {
             container.innerHTML = `
@@ -1144,6 +1141,8 @@ ${iconHtml}
     }
 
     function closeMediaLibraryModal() {
+        mediaSearchRequest.cancel();
+        window.clearTimeout(mediaLibraryState.fetchTimer);
         const modal = document.getElementById('media-library-modal');
         if (modal) {
             modal.classList.remove('flex');
@@ -1161,6 +1160,7 @@ ${iconHtml}
     }
 
     function openMediaLibrary(callback, multi = false, options = {}) {
+        initMediaLibraryModal();
         mediaLibraryState.callback = callback;
         mediaLibraryState.multi = multi;
         mediaLibraryState.options = {
@@ -1499,9 +1499,10 @@ ${iconHtml}
     function initMediaLibraryModal() {
         const modal = document.getElementById('media-library-modal');
         const confirmBtn = document.getElementById('confirm-media-selection');
-        if (!modal || !confirmBtn) {
+        if (!modal || !confirmBtn || modal.dataset.initialized === 'true') {
             return;
         }
+        modal.dataset.initialized = 'true';
 
         modal.querySelectorAll('[data-media-modal-close]').forEach((btn) => {
             btn.addEventListener('click', () => closeMediaLibraryModal());
@@ -1549,6 +1550,7 @@ ${iconHtml}
         });
 
         document.getElementById('media-library-search')?.addEventListener('input', function () {
+            mediaSearchRequest.cancel();
             mediaLibraryState.search = this.value.trim();
             window.clearTimeout(mediaLibraryState.fetchTimer);
             mediaLibraryState.fetchTimer = window.setTimeout(fetchMediaLibrary, 250);
@@ -1622,18 +1624,7 @@ ${iconHtml}
             formData.append('response_format', 'json');
 
             try {
-                const response = await fetch((window.APP_BASE_PATH || '') + '/admin/media/folder/create', {
-                    method: 'POST',
-                    headers: {
-                        Accept: 'application/json',
-                        'X-Requested-With': 'XMLHttpRequest'
-                    },
-                    body: formData
-                });
-                const payload = await response.json();
-                if (!response.ok || payload.success === false) {
-                    throw new Error(payload?.data?.messages?.[0] || '创建目录失败');
-                }
+                const payload = await api.request((window.APP_BASE_PATH || '') + '/admin/media/folder/create', {method: 'POST', body: formData});
                 renderLibraryStatus('目录已创建', 'success');
                 fetchMediaLibrary();
             } catch (error) {
@@ -1686,14 +1677,9 @@ ${iconHtml}
                     };
                     xhr.onload = () => {
                         try {
-                            const payload = JSON.parse(xhr.responseText || '{}');
-                            if (xhr.status >= 200 && xhr.status < 300 && payload.success !== false) {
-                                resolve(payload);
-                                return;
-                            }
-                            reject(new Error(payload?.data?.messages?.[0] || '上传失败'));
+                            resolve(api.parseResponse(xhr.responseText, xhr.status, xhr.responseURL, '上传失败'));
                         } catch (error) {
-                            reject(new Error('上传响应无效'));
+                            reject(error);
                         }
                     };
                     xhr.onerror = () => reject(new Error('上传失败'));
@@ -1726,18 +1712,7 @@ ${iconHtml}
                 formData.append('response_format', 'json');
                 selected.forEach((item) => formData.append('paths[]', item.public_path || ''));
 
-                const response = await fetch((window.APP_BASE_PATH || '') + '/admin/media/delete', {
-                    method: 'POST',
-                    headers: {
-                        Accept: 'application/json',
-                        'X-Requested-With': 'XMLHttpRequest'
-                    },
-                    body: formData
-                });
-                const payload = await response.json();
-                if (!response.ok || payload.success === false) {
-                    throw new Error(payload?.data?.messages?.[0] || '删除失败');
-                }
+                const payload = await api.request((window.APP_BASE_PATH || '') + '/admin/media/delete', {method: 'POST', body: formData});
                 mediaLibraryState.selectedItems.clear();
                 renderLibraryStatus(payload?.data?.messages?.[0] || '删除成功', 'success');
                 fetchMediaLibrary();
@@ -2081,19 +2056,21 @@ ${iconHtml}
                 return;
             }
 
-            files.forEach((file) => {
+            const previews = files.map((file) => {
+                const div = document.createElement('div');
+                div.className = 'media-item is-uploading';
+                div.style.opacity = '0.6';
+                mediaContainer.insertBefore(div, gridAddBtn);
                 const reader = new FileReader();
                 reader.onload = (event) => {
-                    const div = document.createElement('div');
-                    div.className = 'media-item is-uploading';
-                    div.style.opacity = '0.6';
+                    if (!div.isConnected) return;
                     div.innerHTML = `
 <img src="${escapeHtmlAttr(event.target?.result || '')}">
 <span class="absolute inset-x-0 bottom-0 rounded-b-2xl bg-slate-900/80 px-3 py-1.5 text-center text-[10px] font-semibold tracking-[0.12em] text-white">上传中...</span>
 `;
-                    mediaContainer.insertBefore(div, gridAddBtn);
                 };
                 reader.readAsDataURL(file);
+                return div;
             });
             checkMediaState();
 
@@ -2101,21 +2078,25 @@ ${iconHtml}
                 const formData = new FormData();
                 formData.append('image', file);
                 formData.append('csrf', window.ADMIN_CSRF_TOKEN || '');
-                return fetch((window.APP_BASE_PATH || '') + '/admin/upload-image', {
+                return api.request((window.APP_BASE_PATH || '') + '/admin/upload-image', {
                     method: 'POST',
                     body: formData
-                }).then((response) => response.json());
+                });
             });
 
             try {
-                const results = await Promise.all(uploadTasks);
-                mediaContainer.querySelectorAll('.media-item.is-uploading').forEach((item) => item.remove());
+                const results = await Promise.allSettled(uploadTasks);
+                previews.forEach((item) => item.remove());
+                const errors = [];
                 results.forEach((result) => {
-                    if (result.url) {
-                        addMediaItem(result.url);
+                    if (result.status === 'fulfilled' && result.value.url) {
+                        addMediaItem(result.value.url);
+                    } else if (result.status === 'rejected') {
+                        errors.push(result.reason.message || '上传失败');
                     }
                 });
                 checkMediaState();
+                if (errors.length) window.alert(errors.join('；'));
             } catch (error) {
                 window.alert('上传失败');
             }
@@ -2565,7 +2546,7 @@ ${iconHtml}
             return;
         }
         input.value = path || '';
-        form.submit();
+        api.submitForm(form);
     }
 
     function submitPageBulkDelete() {
@@ -2576,7 +2557,7 @@ ${iconHtml}
         if (!window.confirm(`确定删除选中的 ${selected.length} 个文件吗？此操作无法撤销。`)) {
             return;
         }
-        document.getElementById('media-bulk-delete-form')?.submit();
+        api.submitForm(document.getElementById('media-bulk-delete-form'));
     }
 
     function initMediaExplorerPage() {
@@ -2633,7 +2614,7 @@ ${iconHtml}
         });
         document.getElementById('page-media-upload-input')?.addEventListener('change', function () {
             if (this.files && this.files.length > 0) {
-                document.getElementById('page-media-upload-form')?.submit();
+                api.submitForm(document.getElementById('page-media-upload-form'));
             }
         });
         document.getElementById('page-media-new-folder-btn')?.addEventListener('click', () => {
@@ -2646,7 +2627,7 @@ ${iconHtml}
                 return;
             }
             folderInput.value = name.trim();
-            document.getElementById('page-media-create-folder-form')?.submit();
+            api.submitForm(document.getElementById('page-media-create-folder-form'));
         });
 
         document.querySelectorAll('.js-folder-delete-btn').forEach((btn) => {
@@ -2669,7 +2650,7 @@ ${iconHtml}
                     return;
                 }
                 input.value = folderDir;
-                form.submit();
+                api.submitForm(form);
             });
         });
 
@@ -2756,7 +2737,6 @@ ${iconHtml}
         initGlobalActions();
         initNavToggle();
         initResponsiveAdminTables();
-        initMediaLibraryModal();
         initJoditEditors();
         initPriceTierManager();
         initPostForm();
@@ -2765,7 +2745,6 @@ ${iconHtml}
         initBulkSelectionControls();
         initSettingsGeneralPickers();
         initSettingsMediaHelpers();
-        initProductSelectorModal();
         initProductPickerFields();
         initSlugFieldHelpers();
         initMediaExplorerPage();

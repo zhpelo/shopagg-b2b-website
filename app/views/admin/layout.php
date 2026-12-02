@@ -1,3 +1,4 @@
+<?php $assets ??= ['editor', 'sortable']; ?>
 <!DOCTYPE html>
 <html data-app-base-path="<?= h(base_path()) ?>" data-admin-csrf="<?= h(csrf_token()) ?>">
 
@@ -5,10 +6,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= h($title) ?> - SHOPAGG CMS 管理后台</title>
+    <script src="<?= url('/assets/admin/request.js').'?v='.APP_VERSION ?>"></script>
     <script src="<?= url('/assets/admin/base.js').'?v='.APP_VERSION ?>"></script>
     <link rel="stylesheet" href="<?= url('/assets/admin/tailwind.min.css').'?v='.APP_VERSION ?>">
     <link rel="stylesheet" href="<?= url('/assets/admin/vendor/fontawesome/css/all.min.css').'?v=6.4.0' ?>">
-    <link rel="stylesheet" href="<?= url('/assets/admin/vendor/jodit/jodit.fat.min.css').'?v=4.13.5' ?>">
+    <?php if (in_array('editor', $assets, true)): ?>
+        <link rel="stylesheet" href="<?= url('/assets/admin/vendor/jodit/jodit.fat.min.css').'?v=4.13.5' ?>">
+    <?php endif; ?>
     <link rel="stylesheet" href="<?= url('/assets/admin/rich-content.css').'?v='.APP_VERSION ?>">
     <link rel="stylesheet" href="<?= url('/assets/admin/style.min.css').'?v='.APP_VERSION ?>">
     <?php if (($showNav ?? true) && class_exists(\App\Plugins\PluginRuntime::class)): ?>
@@ -25,7 +29,9 @@
             })();
         </script>
     <?php endif; ?>
-    <script src="<?= url('/assets/admin/vendor/sortable/Sortable.min.js').'?v=1.15.7' ?>"></script>
+    <?php if (in_array('sortable', $assets, true)): ?>
+        <script src="<?= url('/assets/admin/vendor/sortable/Sortable.min.js').'?v=1.15.7' ?>"></script>
+    <?php endif; ?>
 </head>
 
 <body class="<?= ($showNav ?? true) ? 'min-h-screen bg-slate-100 text-slate-800' : 'login-page' ?>">
@@ -122,6 +128,9 @@
     <div class="admin-main">
         <section class="admin-content-section px-4 py-6 sm:px-6 lg:px-8">
             <div class="container">
+                <?php if (($_GET['saved'] ?? '') === '1' && empty($_GET['success'])): ?>
+                    <p role="status" class="mb-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">已保存</p>
+                <?php endif; ?>
                 <?= $content ?>
             </div>
         </section>
@@ -344,7 +353,9 @@
     <?php if (($showNav ?? true) && class_exists(\App\Plugins\PluginRuntime::class)): ?>
         <?= \App\Plugins\PluginRuntime::instance()->adminAssetTags('footer') ?>
     <?php endif; ?>
-    <script src="<?= url('/assets/admin/vendor/jodit/jodit.fat.min.js').'?v=4.13.5' ?>"></script>
+    <?php if (in_array('editor', $assets, true)): ?>
+        <script src="<?= url('/assets/admin/vendor/jodit/jodit.fat.min.js').'?v=4.13.5' ?>"></script>
+    <?php endif; ?>
 </body>
 
 </html>

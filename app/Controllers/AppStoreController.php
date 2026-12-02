@@ -154,11 +154,7 @@ final class AppStoreController extends Controller {
     }
 
     private function renderAdmin(string $title, string $view, array $data): void {
-        $viewFile = APP_ROOT . '/app/views/' . $view . '.php';
-        extract($data, EXTR_SKIP);
-        ob_start();
-        require $viewFile;
-        $content = ob_get_clean() ?: '';
+        $content = \App\Core\AdminPageRenderer::view($view, $data);
         \App\Core\AdminPageRenderer::render($title, $content);
     }
 

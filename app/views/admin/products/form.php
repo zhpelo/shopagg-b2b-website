@@ -1,4 +1,5 @@
 <?php
+$returnPath = $returnPath ?? '/admin/products';
 $priceMode = normalize_product_price_mode((string)($product['price_mode'] ?? 'tier'));
 $siteCurrency = normalize_currency_code((string)($siteCurrency ?? 'USD'), 'USD');
 $priceRangeMin = $product['price_range_min'] ?? '';
@@ -17,7 +18,7 @@ $priceRangeMax = $product['price_range_max'] ?? '';
             </div>
         </div>
         <div class="header-actions flex items-center gap-3">
-            <a href="<?= url('/admin/products') ?>" class="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-indigo-600 shadow-sm transition hover:bg-slate-50">
+            <a href="<?= h(url($returnPath)) ?>" class="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-indigo-600 shadow-sm transition hover:bg-slate-50">
                 <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-arrow-left"></i></span>
                 <span>返回列表</span>
             </a>
@@ -26,6 +27,7 @@ $priceRangeMax = $product['price_range_max'] ?? '';
 </div>
 
 <form method="post" action="<?= h(url($action)) ?>" enctype="multipart/form-data" id="product-form" class="modern-form">
+    <input type="hidden" name="return_to" value="<?= h($returnPath) ?>">
     <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
 
     <div class="grid gap-6 xl:grid-cols-12">
@@ -355,10 +357,7 @@ $priceRangeMax = $product['price_range_max'] ?? '';
 
             <!-- 提交按钮 -->
             <div class="">
-                <button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-500/25 transition hover:-translate-y-0.5">
-                    <i class="fas fa-save text-xs"></i>
-                    <span><?= isset($product) ? '保存修改' : '发布产品' ?></span>
-                </button>
+                <?php include __DIR__ . '/../partials/save-actions.php'; ?>
             </div>
         </div>
     </div>

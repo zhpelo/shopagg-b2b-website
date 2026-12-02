@@ -1,3 +1,4 @@
+<?php $returnPath = $returnPath ?? '/admin/inquiries'; ?>
 <?php
 $status_styles = [
     'pending' => ['bg' => 'rgba(255, 193, 7, 0.15)', 'color' => '#d39e00', 'icon' => 'clock', 'header_color' => '#d97706'],
@@ -59,7 +60,7 @@ $statusButtonClasses = [
             </p>
         </div>
         <div class="header-actions">
-            <a href="<?= url('/admin/inquiries') ?>" class="inline-flex items-center justify-center gap-2 rounded-xl border border-white/35 bg-white/10 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/20">
+            <a href="<?= h(url($returnPath)) ?>" class="inline-flex items-center justify-center gap-2 rounded-xl border border-white/35 bg-white/10 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/20">
                 <i class="fas fa-arrow-left text-xs"></i>
                 <span>返回列表</span>
             </a>
@@ -209,7 +210,7 @@ $statusButtonClasses = [
                     <?php foreach ($statusButtonClasses as $statusKey => $statusInfo): ?>
                         <button type="button"
                             data-post-action="<?= url('/admin/inquiries/status') ?>"
-                            data-post-payload="<?= h(json_encode(['id' => (int)$inquiry['id'], 'status' => $statusKey, 'redirect' => url('/admin/inquiries/detail?id=' . (int)$inquiry['id'])])) ?>"
+                            data-post-payload="<?= h(json_encode(['return_to' => $returnPath, 'id' => (int)$inquiry['id'], 'status' => $statusKey, 'redirect' => '/admin/inquiries/detail?id=' . (int)$inquiry['id'] . '&return_to=' . rawurlencode($returnPath)])) ?>"
                             class="inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium transition <?= $inquiry['status'] === $statusKey ? $statusInfo['active'] : $statusInfo['inactive'] ?>">
                             <i class="fas fa-<?= $statusInfo['icon'] ?> text-xs"></i>
                             <span><?= $statusInfo['label'] ?></span>
@@ -255,7 +256,7 @@ $statusButtonClasses = [
 
             <button type="button"
                 data-post-action="<?= url('/admin/inquiries/delete') ?>"
-                data-post-payload="<?= h(json_encode(['id' => (int)$inquiry['id']])) ?>"
+                data-post-payload="<?= h(json_encode(['return_to' => $returnPath, 'id' => (int)$inquiry['id']])) ?>"
                 class="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-600 transition hover:bg-rose-100"
                 data-confirm-message="确定要删除此询单吗？此操作不可恢复。">
                 <i class="fas fa-trash text-xs"></i>

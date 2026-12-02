@@ -18,6 +18,63 @@ class Menu {
         $this->db = Database::getInstance();
     }
 
+    public function createWithItems(array $data, ?array $items = null): int {
+        return \App\Core\Transaction::run($this->db, function () use ($data, $items): int {
+            $id = $this->create($data);
+            $processedIds = [];
+            if ($items !== null) $this->saveItemTree($id, $items, 0, $processedIds);
+            return $id;
+        });
+    }
+
+    /** A null tree saves only the menu metadata, as on the existing edit endpoint. */
+    public function saveWithItems(int $id, array $data, ?array $items): void {
+        \App\Core\Transaction::run($this->db, function () use ($id, $data, $items): void {
+            $this->update($id, $data);
+            if ($items === null) return;
+
+            $existingIds = array_column($this->getItems($id), 'id');
+            $processedIds = [];
+            $this->saveItemTree($id, $items, 0, $processedIds);
+            foreach ($existingIds as $existingId) {
+                if (!isset($processedIds[(int)$existingId])) {
+                    $this->deleteItem((int)$existingId);
+                }
+            }
+        });
+    }
+
+    private function saveItemTree(int $menuId, array $items, int $parentId, array &$processedIds): void {
+        foreach ($items as $sortOrder => $item) {
+            if (!is_array($item)) throw new \RuntimeException('菜单项格式无效');
+            $title = trim((string)($item['title'] ?? ''));
+            $url = trim((string)($item['url'] ?? ''));
+            if ($title === '' || $url === '') continue;
+
+            $data = [
+                'title' => $title, 'url' => $url,
+                'target' => $item['target'] ?? '_self',
+                'css_class' => $item['css_class'] ?? '',
+                'sort_order' => $sortOrder, 'parent_id' => $parentId,
+            ];
+            $itemId = (int)($item['id'] ?? 0);
+            if ($itemId > 0) {
+                $existing = $this->getItemById($itemId);
+                if (!$existing || (int)$existing['menu_id'] !== $menuId || isset($processedIds[$itemId])) {
+                    throw new \RuntimeException('菜单项不存在、重复或不属于当前菜单');
+                }
+                $this->updateItem($itemId, $data);
+            } else {
+                $itemId = $this->addItem($menuId, $data);
+            }
+            $processedIds[$itemId] = true;
+            if (!empty($item['children'])) {
+                if (!is_array($item['children'])) throw new \RuntimeException('子菜单项格式无效');
+                $this->saveItemTree($menuId, $item['children'], $itemId, $processedIds);
+            }
+        }
+    }
+
     /**
      * 获取所有菜单
      */
@@ -30,9 +87,19 @@ class Menu {
         return $menus;
     }
 
-    /**
-     * 根据ID获取菜单
-     */
+    /** List counts use the same active-item rule as getItems(), in one query. */
+    public function getAllWithItemCounts(): array {
+        $result = $this->db->query("SELECT menus.*, COALESCE(counts.item_count, 0) AS item_count
+            FROM menus
+            LEFT JOIN (SELECT menu_id, COUNT(*) AS item_count FROM menu_items
+                WHERE status = 'active' GROUP BY menu_id) AS counts ON counts.menu_id = menus.id
+            ORDER BY menus.sort_order ASC, menus.id DESC");
+        $items = [];
+        while ($row = $result->fetchArray(SQLITE3_ASSOC)) $items[] = $row;
+        return $items;
+    }
+
+    /** 根据 ID 获取菜单。 */
     public function getById(int $id): ?array {
         $stmt = $this->db->prepare("SELECT * FROM menus WHERE id = :id");
         $stmt->bindValue(':id', $id, SQLITE3_INTEGER);
@@ -110,23 +177,14 @@ class Menu {
      * 构建菜单树形结构
      */
     private function buildTree(array $items, int $parentId = 0): array {
-        $tree = [];
-        foreach ($items as $item) {
-            if ((int)$item['parent_id'] === $parentId) {
-                $children = $this->buildTree($items, (int)$item['id']);
-                if ($children) {
-                    $item['children'] = $children;
-                }
-                $tree[] = $item;
-            }
-        }
-        return $tree;
+        return \App\Core\Tree::build($items, $parentId);
     }
 
     /**
      * 创建菜单
      */
     public function create(array $data): int {
+        \App\Core\RequestCache::forgetDatabase($this->db);
         $data['slug'] = ensure_unique_slug($this->db, 'menus', (string)($data['slug'] ?? ''));
         $stmt = $this->db->prepare("INSERT INTO menus (name, slug, description, status, sort_order) VALUES (:name, :slug, :description, :status, :sort_order)");
         $stmt->bindValue(':name', $data['name'], SQLITE3_TEXT);
@@ -149,6 +207,7 @@ class Menu {
      * 更新菜单
      */
     public function update(int $id, array $data): void {
+        \App\Core\RequestCache::forgetDatabase($this->db);
         $data['slug'] = ensure_unique_slug($this->db, 'menus', (string)($data['slug'] ?? ''), $id);
         $stmt = $this->db->prepare("UPDATE menus SET name = :name, slug = :slug, description = :description, status = :status, sort_order = :sort_order, updated_at = CURRENT_TIMESTAMP WHERE id = :id");
         $stmt->bindValue(':id', $id, SQLITE3_INTEGER);
@@ -166,15 +225,19 @@ class Menu {
      * 删除菜单（关联的菜单项会自动删除）
      */
     public function delete(int $id): void {
+        \App\Core\RequestCache::forgetDatabase($this->db);
         $stmt = $this->db->prepare("DELETE FROM menus WHERE id = :id");
         $stmt->bindValue(':id', $id, SQLITE3_INTEGER);
-        $stmt->execute();
+        if ($stmt->execute() === false) {
+            throw new \RuntimeException('保存菜单数据失败：' . $this->db->lastErrorMsg());
+        }
     }
 
     /**
      * 添加菜单项
      */
     public function addItem(int $menuId, array $data): int {
+        \App\Core\RequestCache::forgetDatabase($this->db);
         $stmt = $this->db->prepare("INSERT INTO menu_items (menu_id, parent_id, title, url, target, css_class, sort_order, status) VALUES (:menu_id, :parent_id, :title, :url, :target, :css_class, :sort_order, :status)");
         $stmt->bindValue(':menu_id', $menuId, SQLITE3_INTEGER);
         $stmt->bindValue(':parent_id', $data['parent_id'] ?? 0, SQLITE3_INTEGER);
@@ -184,7 +247,9 @@ class Menu {
         $stmt->bindValue(':css_class', $data['css_class'] ?? '', SQLITE3_TEXT);
         $stmt->bindValue(':sort_order', $data['sort_order'] ?? 0, SQLITE3_INTEGER);
         $stmt->bindValue(':status', $data['status'] ?? 'active', SQLITE3_TEXT);
-        $stmt->execute();
+        if ($stmt->execute() === false) {
+            throw new \RuntimeException('保存菜单数据失败：' . $this->db->lastErrorMsg());
+        }
         return $this->db->lastInsertRowID();
     }
 
@@ -192,6 +257,7 @@ class Menu {
      * 更新菜单项
      */
     public function updateItem(int $itemId, array $data): void {
+        \App\Core\RequestCache::forgetDatabase($this->db);
         $stmt = $this->db->prepare("UPDATE menu_items SET parent_id = :parent_id, title = :title, url = :url, target = :target, css_class = :css_class, sort_order = :sort_order, status = :status, updated_at = CURRENT_TIMESTAMP WHERE id = :id");
         $stmt->bindValue(':id', $itemId, SQLITE3_INTEGER);
         $stmt->bindValue(':parent_id', $data['parent_id'] ?? 0, SQLITE3_INTEGER);
@@ -201,31 +267,41 @@ class Menu {
         $stmt->bindValue(':css_class', $data['css_class'] ?? '', SQLITE3_TEXT);
         $stmt->bindValue(':sort_order', $data['sort_order'] ?? 0, SQLITE3_INTEGER);
         $stmt->bindValue(':status', $data['status'] ?? 'active', SQLITE3_TEXT);
-        $stmt->execute();
+        if ($stmt->execute() === false) {
+            throw new \RuntimeException('保存菜单数据失败：' . $this->db->lastErrorMsg());
+        }
     }
 
     /**
      * 删除菜单项
      */
     public function deleteItem(int $itemId): void {
+        \App\Core\RequestCache::forgetDatabase($this->db);
         // 先删除子菜单项
         $stmt = $this->db->prepare("DELETE FROM menu_items WHERE parent_id = :id");
         $stmt->bindValue(':id', $itemId, SQLITE3_INTEGER);
-        $stmt->execute();
+        if ($stmt->execute() === false) {
+            throw new \RuntimeException('保存菜单数据失败：' . $this->db->lastErrorMsg());
+        }
         
         // 删除当前菜单项
         $stmt = $this->db->prepare("DELETE FROM menu_items WHERE id = :id");
         $stmt->bindValue(':id', $itemId, SQLITE3_INTEGER);
-        $stmt->execute();
+        if ($stmt->execute() === false) {
+            throw new \RuntimeException('保存菜单数据失败：' . $this->db->lastErrorMsg());
+        }
     }
 
     /**
      * 删除菜单的所有菜单项
      */
     public function deleteAllItems(int $menuId): void {
+        \App\Core\RequestCache::forgetDatabase($this->db);
         $stmt = $this->db->prepare("DELETE FROM menu_items WHERE menu_id = :menu_id");
         $stmt->bindValue(':menu_id', $menuId, SQLITE3_INTEGER);
-        $stmt->execute();
+        if ($stmt->execute() === false) {
+            throw new \RuntimeException('保存菜单数据失败：' . $this->db->lastErrorMsg());
+        }
     }
 
     /**

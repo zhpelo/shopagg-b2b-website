@@ -51,8 +51,9 @@ class SiteSearch extends BaseModel {
         $counts['all'] = $counts['product'] + $counts['post'] + $counts['case'];
 
         $total = $counts[$type];
-        $totalPages = max(1, (int)ceil($total / $perPage));
-        $page = min($page, $totalPages);
+        $pagination = \App\Core\Pagination::metadata($total, $page, $perPage, 48);
+        $totalPages = $pagination['total_pages'];
+        $page = $pagination['page'];
         $offset = ($page - 1) * $perPage;
 
         $where = '';

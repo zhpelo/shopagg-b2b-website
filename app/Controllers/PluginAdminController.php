@@ -143,12 +143,14 @@ final class PluginAdminController extends Controller {
             }
             $result = $this->manager->installZip($zip, 'app-store');
             if (!$result['valid']) throw new \RuntimeException(implode('；', array_column($result['errors'], 'message')));
-            $this->redirect('/admin/app-store/plugins?success=' . urlencode(($result['updated'] ? '市场插件已更新：' : '市场插件已安装：') . $result['manifest']['name']));
+            $redirectUrl = '/admin/app-store/plugins?success=' . urlencode(($result['updated'] ? '市场插件已更新：' : '市场插件已安装：') . $result['manifest']['name']);
         } catch (\Throwable $e) {
-            $this->redirect($errorReturn . (str_contains($errorReturn, '?') ? '&' : '?') . 'error=' . urlencode($e->getMessage()));
+            $redirectUrl = $errorReturn . (str_contains($errorReturn, '?') ? '&' : '?') . 'error=' . urlencode($e->getMessage());
         } finally {
             if (is_file($zip)) @unlink($zip);
         }
+        // redirect() exits PHP; cleanup must finish before sending the response.
+        $this->redirect($redirectUrl);
     }
 
     public function action(): void {
@@ -244,11 +246,7 @@ final class PluginAdminController extends Controller {
     }
 
     private function renderAdmin(string $title, string $view, array $data): void {
-        $viewFile = APP_ROOT . '/app/views/' . $view . '.php';
-        extract($data, EXTR_SKIP);
-        ob_start();
-        require $viewFile;
-        $content = ob_get_clean() ?: '';
+        $content = \App\Core\AdminPageRenderer::view($view, $data);
         \App\Core\AdminPageRenderer::render($title, $content);
     }
 }

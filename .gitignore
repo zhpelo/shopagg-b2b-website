@@ -16,6 +16,7 @@ node_modules/
 
 # Runtime-published plugin assets are rebuilt from installed plugin packages.
 assets/plugins/
-tests/
+tests/*
+!tests/core/
 tools/
 dist/

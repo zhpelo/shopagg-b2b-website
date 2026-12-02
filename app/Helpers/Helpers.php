@@ -275,21 +275,7 @@ function plugin_services(): ?\App\Plugins\ServiceRegistry {
  * @return array 规范化后的文件列表
  */
 function normalize_files_array(array $files): array {
-    $normalized = [];
-    $names = $files['name'] ?? [];
-    if (!is_array($names)) return $normalized;
-    $count = count($names);
-    for ($i = 0; $i < $count; $i++) {
-        if ($names[$i] === '') continue;
-        $normalized[] = [
-            'name' => $files['name'][$i],
-            'type' => $files['type'][$i],
-            'tmp_name' => $files['tmp_name'][$i],
-            'error' => $files['error'][$i],
-            'size' => $files['size'][$i],
-        ];
-    }
-    return $normalized;
+    return \App\Core\MediaManager::normalizeUploadedFiles($files);
 }
 
 /**
@@ -297,9 +283,9 @@ function normalize_files_array(array $files): array {
  * 
  * 执行以下验证和处理：
  * - 检查上传错误
- * - 验证文件大小（最大 5MB）
+ * - 验证文件大小（最大 10MB）
  * - 验证文件是否为有效图片（MIME 类型）
- * - 验证图片格式（JPEG、PNG、GIF、WebP）
+ * - 验证图片格式（JPEG、PNG、GIF、WebP、ICO、BMP）
  * - 保存到 /uploads/YYYYMM/ 目录
  * 
  * @param array $file 单个文件数组（来自 $_FILES）
@@ -308,51 +294,12 @@ function normalize_files_array(array $files): array {
  *   失败: [false, '错误信息']
  */
 function save_uploaded_image(array $file): array {
-    if (!empty($file['error'])) {
-        return [false, '上传失败'];
+    try {
+        $item = (new \App\Core\MediaManager())->uploadImage($file, 'save_uploaded_image');
+        return [true, $item['public_path']];
+    } catch (\RuntimeException $e) {
+        return [false, $e->getMessage()];
     }
-    
-    $maxSize = 5 * 1024 * 1024;
-    if (($file['size'] ?? 0) > $maxSize) {
-        return [false, '图片过大，请小于 5MB'];
-    }
-    
-    $info = getimagesize($file['tmp_name']);
-    if ($info === false) {
-        return [false, '非法图片'];
-    }
-    
-    // 验证 MIME 类型
-    $mime = $info['mime'] ?? '';
-    $extMap = [
-        'image/jpeg' => 'jpg',
-        'image/png' => 'png',
-        'image/gif' => 'gif',
-        'image/webp' => 'webp'
-    ];
-    
-    if (!isset($extMap[$mime])) {
-        return [false, '不支持的图片格式'];
-    }
-    
-    $ext = $extMap[$mime];
-    $subDir = '/uploads/' . date('Ym');
-    $targetDir = APP_ROOT . $subDir;
-    
-    // 创建目录
-    if (!is_dir($targetDir)) {
-        mkdir($targetDir, 0755, true);
-    }
-    
-    // 移动文件
-    $filename = uniqid('img_', true) . '.' . $ext;
-    if (!move_uploaded_file($file['tmp_name'], $targetDir . '/' . $filename)) {
-        return [false, '保存失败'];
-    }
-
-    plugin_event('media.uploaded', ['path' => $subDir . '/' . $filename, 'type' => 'image', 'source' => 'save_uploaded_image']);
-
-    return [true, $subDir . '/' . $filename];
 }
 
 // ============================================================================
@@ -559,12 +506,7 @@ function normalize_rich_text(string $html): string {
  * @return string 主题目录的完整服务器路径，如 /var/www/html/themes/default/
  */
 function get_stylesheet_directory(): string {
-    static $theme = null;
-    if ($theme === null) {
-        $settingModel = new \App\Models\Setting();
-        $theme = $settingModel->get('theme', 'default');
-    }
-    return APP_ROOT . '/themes/' . $theme;
+    return APP_ROOT . '/themes/' . _get_current_theme();
 }
 
 /**
@@ -573,13 +515,7 @@ function get_stylesheet_directory(): string {
  * @return string 主题目录的完整 URL，如 https://example.com/themes/default
  */
 function get_stylesheet_directory_uri(): string {
-    static $themeURI = null;
-    if ($themeURI === null) {
-        $settingModel = new \App\Models\Setting();
-        $theme = $settingModel->get('theme', 'default');
-        $themeURI = base_url() . '/themes/' . $theme;
-    }
-    return $themeURI;
+    return base_url() . '/themes/' . _get_current_theme();
 }
 
 /**
@@ -593,23 +529,25 @@ function get_products(array $args = []): array {
     $categoryId = isset($args['category']) ? (int)$args['category'] : 0;
     $activeOnly = isset($args['status']) ? ($args['status'] === 'active') : true;
 
-    $productModel = new \App\Models\Product();
-    
-    if ($categoryId > 0) {
-        $items = $productModel->getByCategory($categoryId, $limit);
-    } elseif (!empty($args['featured'])) {
-        // 如果需要更复杂的筛选（如 featured），这里可以扩展 Model 或直接调用 Model 的特定方法
-        $items = $productModel->getFeatured($limit);
-    } else {
-        // Default to latest
-        $items = $productModel->getList($limit, $activeOnly);
-    }
+    return \App\Core\RequestCache::database(\App\Core\Database::getInstance(), 'products:' . json_encode([$limit, $categoryId, $activeOnly, !empty($args['featured'])]), static function () use ($limit, $categoryId, $activeOnly, $args): array {
+        $productModel = new \App\Models\Product();
 
-    foreach ($items as &$item) {
-        $item['url'] = url('/product/' . ($item['slug'] ?? $item['id']));
-    }
+        if ($categoryId > 0) {
+            $items = $productModel->getByCategory($categoryId, $limit);
+        } elseif (!empty($args['featured'])) {
+            // 如果需要更复杂的筛选（如 featured），这里可以扩展 Model 或直接调用 Model 的特定方法
+            $items = $productModel->getFeatured($limit);
+        } else {
+            // Default to latest
+            $items = $productModel->getList($limit, $activeOnly);
+        }
     
-    return $items;
+        foreach ($items as &$item) {
+            $item['url'] = url('/product/' . ($item['slug'] ?? $item['id']));
+        }
+
+        return $items;
+    });
 }
 
 function get_products_by_ids(array|string $ids, bool $activeOnly = true): array {
@@ -629,15 +567,17 @@ function get_products_by_ids(array|string $ids, bool $activeOnly = true): array 
         return [];
     }
 
-    $productModel = new \App\Models\Product();
-    $items = $productModel->getByIds($normalized, $activeOnly);
+    return \App\Core\RequestCache::database(\App\Core\Database::getInstance(), 'products-by-ids:' . json_encode([$normalized, $activeOnly]), static function () use ($normalized, $activeOnly): array {
+        $productModel = new \App\Models\Product();
+        $items = $productModel->getByIds($normalized, $activeOnly);
 
-    foreach ($items as &$item) {
-        $item['url'] = url('/product/' . ($item['slug'] ?? $item['id']));
-    }
-    unset($item);
+        foreach ($items as &$item) {
+            $item['url'] = url('/product/' . ($item['slug'] ?? $item['id']));
+        }
+        unset($item);
 
-    return $items;
+        return $items;
+    });
 }
 
 /**
@@ -652,24 +592,26 @@ function get_posts(array $args = []): array {
     $activeOnly = isset($args['status']) ? ($args['status'] === 'active') : true;
     $type = isset($args['type']) ? (string)$args['type'] : 'post';
 
-    $postModel = new \App\Models\PostModel();
+    return \App\Core\RequestCache::database(\App\Core\Database::getInstance(), 'posts:' . json_encode([$limit, $categoryId, $activeOnly, $type]), static function () use ($limit, $categoryId, $activeOnly, $type): array {
+        $postModel = new \App\Models\PostModel();
 
-    if ($categoryId > 0) {
-        $items = $postModel->getByCategory($categoryId, $limit, $type);
-    } else {
-        $items = $postModel->getList($limit, $activeOnly, $type);
-    }
+        if ($categoryId > 0) {
+            $items = $postModel->getByCategory($categoryId, $limit, $type);
+        } else {
+            $items = $postModel->getList($limit, $activeOnly, $type);
+        }
 
-    foreach ($items as &$item) {
-        $prefix = match ($type) {
-            'case' => '/case/',
-            'page' => '/page/',
-            default => '/blog/',
-        };
-        $item['url'] = url($prefix . ($item['slug'] ?? $item['id']));
-    }
+        foreach ($items as &$item) {
+            $prefix = match ($type) {
+                'case' => '/case/',
+                'page' => '/page/',
+                default => '/blog/',
+            };
+            $item['url'] = url($prefix . ($item['slug'] ?? $item['id']));
+        }
 
-    return $items;
+        return $items;
+    });
 }
 
 /**
@@ -679,16 +621,7 @@ function get_posts(array $args = []): array {
  * @return array
  */
 function get_cases(array $args = []): array {
-    $limit = isset($args['limit']) ? (int)$args['limit'] : 6;
-    
-    $postModel = new \App\Models\PostModel();
-    $items = $postModel->getList($limit, true, 'case');
-
-    foreach ($items as &$item) {
-        $item['url'] = url('/case/' . ($item['slug'] ?? $item['id']));
-    }
-
-    return $items;
+    return get_posts(['limit' => isset($args['limit']) ? (int)$args['limit'] : 6, 'type' => 'case', 'status' => 'active']);
 }
 
 /**
@@ -1117,24 +1050,14 @@ function is_google_translate_auto_browser(array $site = []): bool {
  * 返回 head 自定义代码（原样输出）
  */
 function get_head_code(): string {
-    static $cached = null;
-    if ($cached === null) {
-        $settingModel = new \App\Models\Setting();
-        $cached = (string)$settingModel->get('head_code', '');
-    }
-    return $cached;
+    return (new \App\Models\Setting())->get('head_code', '');
 }
 
 /**
  * 返回 footer 自定义代码（原样输出）
  */
 function get_footer_code(): string {
-    static $cached = null;
-    if ($cached === null) {
-        $settingModel = new \App\Models\Setting();
-        $cached = (string)$settingModel->get('footer_code', '');
-    }
-    return $cached;
+    return (new \App\Models\Setting())->get('footer_code', '');
 }
 
 /**
@@ -1461,11 +1384,7 @@ HTML;
  * @return string
  */
 function block(string $blockKey, string $fieldKey, string $fallback = ''): string {
-    static $merged = null;
-
-    if ($merged === null) {
-        $merged = _load_merged_blocks();
-    }
+    $merged = _load_merged_blocks();
 
     return (string)($merged[$blockKey][$fieldKey] ?? $fallback);
 }
@@ -1477,10 +1396,7 @@ function block(string $blockKey, string $fieldKey, string $fallback = ''): strin
  * @return array 字段 key => value
  */
 function block_all(string $blockKey): array {
-    static $merged = null;
-    if ($merged === null) {
-        $merged = _load_merged_blocks();
-    }
+    $merged = _load_merged_blocks();
     return $merged[$blockKey] ?? [];
 }
 
@@ -1492,52 +1408,40 @@ function block_all(string $blockKey): array {
 function _load_merged_blocks(): array {
     $theme = _get_current_theme();
 
-    // 1. 模板默认区块配置
-    $defaultFile = APP_ROOT . '/themes/' . $theme . '/blocks.php';
-    $defaults = [];
-    if (is_file($defaultFile)) {
-        $raw = include $defaultFile;
-        if (is_array($raw)) {
-            foreach ($raw as $bk => $block) {
-                if (!isset($block['fields']) || !is_array($block['fields'])) continue;
-                foreach ($block['fields'] as $fk => $field) {
-                    $defaults[$bk][$fk] = $field['default'] ?? '';
+    return \App\Core\RequestCache::remember('blocks:' . $theme, 'merged', static function () use ($theme): array {
+        $defaults = [];
+        foreach (get_block_definitions($theme) as $bk => $block) {
+            if (!isset($block['fields']) || !is_array($block['fields'])) continue;
+            foreach ($block['fields'] as $fk => $field) $defaults[$bk][$fk] = $field['default'] ?? '';
+        }
+
+        // 2. 用户自定义区块配置
+        $userValues = get_user_block_values($theme);
+
+        // 3. 合并：用户值覆盖默认值
+        $merged = $defaults;
+        foreach ($userValues as $bk => $fields) {
+            if (!is_array($fields)) continue;
+            foreach ($fields as $fk => $val) {
+                if ((string)$val !== '') {
+                    $merged[$bk][$fk] = $val;
                 }
             }
         }
-    }
 
-    // 2. 用户自定义区块配置
-    $userValues = get_user_block_values($theme);
-
-    // 3. 合并：用户值覆盖默认值
-    $merged = $defaults;
-    foreach ($userValues as $bk => $fields) {
-        if (!is_array($fields)) continue;
-        foreach ($fields as $fk => $val) {
-            if ((string)$val !== '') {
-                $merged[$bk][$fk] = $val;
-            }
-        }
-    }
-
-    return $merged;
+        return $merged;
+    });
 }
 
 /**
  * 获取当前主题名称
  */
 function _get_current_theme(): string {
-    static $theme = null;
-    if ($theme === null) {
-        try {
-            $settingModel = new \App\Models\Setting();
-            $theme = $settingModel->get('theme', 'default');
-        } catch (\Throwable $e) {
-            $theme = 'default';
-        }
+    try {
+        return (new \App\Models\Setting())->get('theme', 'default');
+    } catch (\Throwable) {
+        return 'default';
     }
-    return $theme;
 }
 
 /**
@@ -1547,10 +1451,12 @@ function _get_current_theme(): string {
  * @return array 完整区块定义
  */
 function get_block_definitions(string $theme = 'default'): array {
-    $file = APP_ROOT . '/themes/' . $theme . '/blocks.php';
-    if (!is_file($file)) return [];
-    $defs = include $file;
-    return is_array($defs) ? $defs : [];
+    return \App\Core\RequestCache::remember('blocks:' . $theme, 'definitions', static function () use ($theme): array {
+        $file = APP_ROOT . '/themes/' . $theme . '/blocks.php';
+        if (!is_file($file)) return [];
+        $defs = include $file;
+        return is_array($defs) ? $defs : [];
+    });
 }
 
 /**
@@ -1560,14 +1466,16 @@ function get_block_definitions(string $theme = 'default'): array {
  * @return array [blockKey => [fieldKey => value, ...], ...]
  */
 function get_user_block_values(string $theme = 'default'): array {
-    $file = APP_ROOT . '/storage/blocks/' . $theme . '.php';
-    if (!is_file($file)) return [];
-    clearstatcache(true, $file);
-    if (function_exists('opcache_invalidate')) {
-        @opcache_invalidate($file, true);
-    }
-    $data = include $file;
-    return is_array($data) ? $data : [];
+    return \App\Core\RequestCache::remember('blocks:' . $theme, 'overrides', static function () use ($theme): array {
+        $file = APP_ROOT . '/storage/blocks/' . $theme . '.php';
+        if (!is_file($file)) return [];
+        clearstatcache(true, $file);
+        if (function_exists('opcache_invalidate')) {
+            @opcache_invalidate($file, true);
+        }
+        $data = include $file;
+        return is_array($data) ? $data : [];
+    });
 }
 
 /**
@@ -1593,6 +1501,7 @@ function save_user_block_values(string $theme, array $values): bool {
     $content = "<?php\n// 用户自定义区块配置 - 主题: {$theme}\n// 自动生成，请勿手动编辑\n// 最后更新: " . date('Y-m-d H:i:s') . "\nreturn {$export};\n";
     $saved = file_put_contents($file, $content, LOCK_EX) !== false;
     if ($saved) {
+        \App\Core\RequestCache::forget('blocks:' . $theme);
         clearstatcache(true, $file);
         if (function_exists('opcache_invalidate')) {
             @opcache_invalidate($file, true);

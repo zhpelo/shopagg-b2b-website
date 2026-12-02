@@ -66,15 +66,7 @@ class Category extends BaseModel {
      * 递归构建树
      */
     private function buildTree(array $items, int $parentId = 0, int $level = 0): array {
-        $tree = [];
-        foreach ($items as $item) {
-            if ((int)$item['parent_id'] === $parentId) {
-                $item['level'] = $level;
-                $item['children'] = $this->buildTree($items, (int)$item['id'], $level + 1);
-                $tree[] = $item;
-            }
-        }
-        return $tree;
+        return \App\Core\Tree::build($items, $parentId, true, true, $level);
     }
 
     /**
@@ -106,6 +98,7 @@ class Category extends BaseModel {
      * 创建分类
      */
     public function create(string $name, string $slug, string $type = 'product', int $parentId = 0, string $description = ''): int {
+        $this->invalidateReadCache();
         $slug = ensure_unique_slug($this->db, 'product_categories', $slug);
         $stmt = $this->db->prepare("INSERT INTO product_categories (name, slug, type, parent_id, description, sort_order, created_at, updated_at) VALUES (:n, :s, :t, :p, :d, :so, :ca, :ua)");
         $stmt->bindValue(':n', $name);
@@ -131,6 +124,7 @@ class Category extends BaseModel {
      * 更新分类
      */
     public function update(int $id, string $name, string $slug, int $parentId = 0, string $description = ''): void {
+        $this->invalidateReadCache();
         $slug = ensure_unique_slug($this->db, 'product_categories', $slug, $id);
         // 防止将分类设为自己的子分类
         if ($parentId === $id) {
@@ -175,6 +169,7 @@ class Category extends BaseModel {
      * 删除分类
      */
     public function delete(int $id): void {
+        $this->invalidateReadCache();
         $category = $this->getById($id);
         if (!$category) return;
 
@@ -204,6 +199,7 @@ class Category extends BaseModel {
      * 更新排序
      */
     public function updateSort(int $id, int $sortOrder): void {
+        $this->invalidateReadCache();
         $stmt = $this->db->prepare("UPDATE product_categories SET sort_order = :so, updated_at = :ua WHERE id = :id");
         $stmt->bindValue(':so', $sortOrder);
         $stmt->bindValue(':ua', gmdate('c'));
@@ -227,9 +223,16 @@ class Category extends BaseModel {
         return $path;
     }
 
-    /**
-     * 统计分类下的项目数量
-     */
+    /** Preserve countItems() semantics: direct category contents, including all statuses. */
+    public function getItemCounts(string $type = 'product'): array {
+        $table = $type === 'product' ? 'products' : 'posts';
+        $counts = [];
+        foreach ($this->fetchAll("SELECT category_id, COUNT(*) AS total FROM $table GROUP BY category_id") as $row) {
+            $counts[(int)$row['category_id']] = (int)$row['total'];
+        }
+        return $counts;
+    }
+
     public function countItems(int $categoryId, string $type = 'product'): int {
         $table = $type === 'product' ? 'products' : 'posts';
         return (int)$this->db->querySingle("SELECT COUNT(*) FROM $table WHERE category_id = $categoryId");

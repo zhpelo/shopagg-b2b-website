@@ -13,16 +13,12 @@ use App\Plugins\Exceptions\FormValidationException;
 
 class SiteController extends BaseController {
     public function home(): void {
-        $products = (new Product())->getList(6, true);  // 只获取已上架产品
-        foreach ($products as &$p) $p['url'] = url('/product/' . $p['slug']);
-        
-        $cases = (new PostModel())->getList(6, true, 'case');
-        foreach ($cases as &$c) $c['url'] = url('/case/' . $c['slug']);
-        
+        $homeData = \App\Services\HomeDataProvider::load((string)$this->siteData['site']['theme']);
+
         // 首页使用全局 SEO 设置
         $this->renderSite('home', [
-            'products' => $products,
-            'cases' => $cases,
+            'products' => $homeData['products'],
+            'cases' => $homeData['cases'],
             'seo' => [
                 'title' => $this->siteData['site']['seo_title'] ?: $this->siteData['site']['name'],
                 'description' => $this->siteData['site']['seo_description'] ?: $this->siteData['site']['tagline'],
@@ -59,7 +55,7 @@ class SiteController extends BaseController {
                 return;
             }
 
-            header('Location: ' . product_category_url($category), true, 301);
+            header('Location: ' . product_category_url($category) . $this->requestedPageSuffix(), true, 301);
             exit;
         }
 
@@ -78,11 +74,24 @@ class SiteController extends BaseController {
         $currentPath = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: '';
         $expectedPath = parse_url($canonical, PHP_URL_PATH) ?: '';
         if ($currentPath !== $expectedPath) {
-            header('Location: ' . $canonical, true, 301);
+            header('Location: ' . $canonical . $this->requestedPageSuffix(), true, 301);
             exit;
         }
 
         $this->renderProductList($currentCategory);
+    }
+
+    /** Older themes keep full lists until they provide pagination controls. */
+    private function supportsListPagination(string $view): bool {
+        $themePath = APP_ROOT . '/themes/' . ($this->siteData['site']['theme'] ?? 'default');
+        if (!is_file($themePath . '/' . $view . '.php')) $themePath = APP_ROOT . '/themes/default';
+        $metadata = \App\Core\ThemeMetadata::read($themePath . '/style.css');
+        return strtolower($metadata['list_pagination']) === 'true';
+    }
+
+    private function requestedPageSuffix(): string {
+        $page = max(1, (int)($_GET['page'] ?? 1));
+        return $page > 1 ? '?page=' . $page : '';
     }
 
     private function renderProductList(?array $currentCategory): void {
@@ -91,7 +100,11 @@ class SiteController extends BaseController {
         $categoryId = $currentCategory ? (int)$currentCategory['id'] : 0;
 
         // 分类页同时显示当前分类及所有后代分类中的已上架产品
-        if ($categoryId > 0) {
+        $pagination = null;
+        if ($this->supportsListPagination('product_list')) {
+            $pagination = $productModel->getPage((int)($_GET['page'] ?? 1), 12, true, $categoryId > 0 ? $categoryId : null, true);
+            $items = $pagination['items'];
+        } elseif ($categoryId > 0) {
             $items = $productModel->getByCategory($categoryId, 0, true);
         } else {
             $items = $productModel->getList(0, true);  // 只获取已上架产品
@@ -110,6 +123,7 @@ class SiteController extends BaseController {
         $pageData = plugin_filter('product.list_data', [
             'title' => $title,
             'items' => $items,
+            'pagination' => $pagination,
             'categories' => $categories,
             'current_category' => $currentCategory,
         ], ['category' => $currentCategory]);
@@ -117,7 +131,8 @@ class SiteController extends BaseController {
             'seo' => [
                 'title' => $title . ' - ' . $this->siteData['site']['name'],
                 'description' => $seoDescription,
-                'canonical' => $currentCategory ? base_url() . '/product-category/' . rawurlencode((string)$currentCategory['slug']) : base_url() . '/products',
+                'canonical' => ($currentCategory ? base_url() . '/product-category/' . rawurlencode((string)$currentCategory['slug']) : base_url() . '/products')
+                    . (($pagination['page'] ?? 1) > 1 ? '?page=' . $pagination['page'] : ''),
             ]
         ]));
     }
@@ -180,11 +195,15 @@ class SiteController extends BaseController {
     }
 
     public function cases(): void {
-        $items = (new PostModel())->getList(0, true, 'case');
+        $postModel = new PostModel();
+        $pagination = $this->supportsListPagination('case_list')
+            ? $postModel->getPage((int)($_GET['page'] ?? 1), 12, true, 'case') : null;
+        $items = $pagination['items'] ?? $postModel->getList(0, true, 'case');
         foreach ($items as &$i) $i['url'] = url('/case/' . $i['slug']);
         $this->renderSite('case_list', [
             'title' => 'Cases',
             'items' => $items,
+            'pagination' => $pagination,
             'seo' => ['title' => 'Cases - ' . $this->siteData['site']['name']]
         ]);
     }
@@ -211,7 +230,11 @@ class SiteController extends BaseController {
         $currentCategory = $categoryId > 0 ? $categoryModel->getById($categoryId) : null;
         
         // 获取文章列表
-        if ($categoryId > 0) {
+        $pagination = null;
+        if ($this->supportsListPagination('post_list')) {
+            $pagination = $postModel->getPage((int)($_GET['page'] ?? 1), 12, true, 'post', $categoryId > 0 ? $categoryId : null);
+            $items = $pagination['items'];
+        } elseif ($categoryId > 0) {
             $items = $postModel->getByCategory($categoryId, 0, 'post');
         } else {
             $items = $postModel->getList(0, true, 'post');  // 只获取已发布文章
@@ -226,6 +249,7 @@ class SiteController extends BaseController {
         $this->renderSite('post_list', [
             'title' => $title,
             'items' => $items,
+            'pagination' => $pagination,
             'categories' => $categories,
             'current_category' => $currentCategory,
             'seo' => ['title' => $title . ' - ' . $this->siteData['site']['name']]

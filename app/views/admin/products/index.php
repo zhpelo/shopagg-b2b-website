@@ -61,7 +61,7 @@ $statusMap = [
                     <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-trash-restore"></i></span>
                     <span>回收站 (<?= (int)$counts['trash'] ?>)</span>
                 </a>
-                <a href="<?= url('/admin/products/create') ?>" class="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-indigo-600 shadow-sm transition hover:bg-slate-50">
+                <a href="<?= h(url('/admin/products/create?return_to=' . rawurlencode($returnPath))) ?>" class="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-indigo-600 shadow-sm transition hover:bg-slate-50">
                     <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-plus"></i></span>
                     <span>添加产品</span>
                 </a>
@@ -155,7 +155,7 @@ $statusMap = [
             <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-box-open"></i></span>
             <p><?= $isTrash ? '回收站暂无产品' : '没有找到符合条件的产品' ?></p>
             <?php if (!$isTrash): ?>
-                <a href="<?= url('/admin/products/create') ?>" class="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-500/25 transition hover:-translate-y-0.5">
+                <a href="<?= h(url('/admin/products/create?return_to=' . rawurlencode($returnPath))) ?>" class="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-500/25 transition hover:-translate-y-0.5">
                     <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-plus"></i></span>
                     <span>添加产品</span>
                 </a>
@@ -269,7 +269,7 @@ $statusMap = [
                                         <a href="<?= url('/product/' . h($row['slug'])) ?>" target="_blank" class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-900" title="预览">
                                             <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-eye"></i></span>
                                         </a>
-                                        <a href="<?= url('/admin/products/edit?id=' . (int)$row['id']) ?>" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
+                                        <a href="<?= h(url('/admin/products/edit?id=' . (int)$row['id'] . '&return_to=' . rawurlencode($returnPath))) ?>" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
                                             <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-edit"></i></span>
                                             <span>编辑</span>
                                         </a>
@@ -287,3 +287,5 @@ $statusMap = [
         </div>
     </form>
 <?php endif; ?>
+
+<?php require APP_ROOT . '/app/views/admin/partials/pagination.php'; ?>

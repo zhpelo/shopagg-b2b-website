@@ -121,6 +121,7 @@ if (!function_exists('renderCategoryList')) {
                         <?php endforeach; ?>
                     </div>
                 <?php endif; ?>
+                <?php include __DIR__ . '/partials/pagination.php'; ?>
             </div>
 
             <!-- Sidebar -->

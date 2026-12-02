@@ -5,19 +5,28 @@ namespace App\Models;
 
 class PostModel extends BaseModel {
     public function getList(int $limit = 0, bool $activeOnly = false, string $type = 'post'): array {
-        $params = [':post_type' => $this->normalizeType($type)];
-        $query = "SELECT posts.*, product_categories.name AS category_name
-            FROM posts
-            LEFT JOIN product_categories ON product_categories.id = posts.category_id AND product_categories.type = 'post'
-            WHERE posts.post_type = :post_type";
-        if ($activeOnly) {
-            $query .= " AND posts.status = 'active'";
-        }
-        $query .= " ORDER BY posts.id DESC";
-        if ($limit > 0) {
-            $query .= " LIMIT $limit";
-        }
+        [$from, $params] = $this->listQuery($activeOnly, $type);
+        $query = 'SELECT posts.*, product_categories.name AS category_name' . $from . ' ORDER BY posts.id DESC';
+        if ($limit > 0) $query .= " LIMIT $limit";
         return $this->fetchAll($query, $params);
+    }
+
+    public function getPage(int $page = 1, int $perPage = 20, bool $activeOnly = false, string $type = 'post', ?int $categoryId = null): array {
+        [$from, $params] = $this->listQuery($activeOnly, $type, $categoryId);
+        return $this->fetchPage('SELECT posts.*, product_categories.name AS category_name' . $from . ' ORDER BY posts.id DESC',
+            'SELECT COUNT(*) AS total' . $from, $params, $page, $perPage);
+    }
+
+    private function listQuery(bool $activeOnly, string $type, ?int $categoryId = null): array {
+        $params = [':post_type' => $this->normalizeType($type)];
+        $from = " FROM posts LEFT JOIN product_categories ON product_categories.id = posts.category_id AND product_categories.type = 'post'
+            WHERE posts.post_type = :post_type";
+        if ($activeOnly) $from .= " AND posts.status = 'active'";
+        if ($categoryId !== null) {
+            $from .= ' AND posts.category_id = :category_id';
+            $params[':category_id'] = $categoryId;
+        }
+        return [$from, $params];
     }
 
     public function getById(int $id, ?string $type = 'post'): ?array {
@@ -34,6 +43,7 @@ class PostModel extends BaseModel {
     }
 
     public function create(array $data): int {
+        $this->invalidateReadCache();
         $data['slug'] = ensure_unique_slug($this->db, 'posts', (string)($data['slug'] ?? ''));
         $stmt = $this->db->prepare("
             INSERT INTO posts (
@@ -69,6 +79,7 @@ class PostModel extends BaseModel {
     }
 
     public function update(int $id, array $data, ?string $type = 'post'): void {
+        $this->invalidateReadCache();
         $data['slug'] = ensure_unique_slug($this->db, 'posts', (string)($data['slug'] ?? ''), $id);
         $query = "UPDATE posts SET
             title = :title,
@@ -197,6 +208,7 @@ class PostModel extends BaseModel {
     }
 
     public function delete(int $id, ?string $type = 'post'): void {
+        $this->invalidateReadCache();
         $query = "DELETE FROM posts WHERE id = :id";
         if ($type !== null) {
             $query .= " AND post_type = :post_type";
@@ -210,18 +222,10 @@ class PostModel extends BaseModel {
     }
 
     public function getByCategory(int $categoryId, int $limit = 0, string $type = 'post'): array {
-        $query = "SELECT posts.*, product_categories.name AS category_name
-            FROM posts
-            LEFT JOIN product_categories ON product_categories.id = posts.category_id AND product_categories.type = 'post'
-            WHERE posts.category_id = :category_id AND posts.status = 'active' AND posts.post_type = :post_type
-            ORDER BY posts.id DESC";
-        if ($limit > 0) {
-            $query .= " LIMIT $limit";
-        }
-        return $this->fetchAll($query, [
-            ':category_id' => $categoryId,
-            ':post_type' => $this->normalizeType($type),
-        ]);
+        [$from, $params] = $this->listQuery(true, $type, $categoryId);
+        $query = 'SELECT posts.*, product_categories.name AS category_name' . $from . ' ORDER BY posts.id DESC';
+        if ($limit > 0) $query .= " LIMIT $limit";
+        return $this->fetchAll($query, $params);
     }
 
     private function normalizeType(string $type): string {

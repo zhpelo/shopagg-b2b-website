@@ -36,13 +36,38 @@ class MediaManager
     private string $rootDir;
     private SQLite3 $db;
     private bool $indexSynchronized = false;
+    /** @var resource|null Reentrant across media services used by upload hooks. */
+    private static $indexLock = null;
 
     public function __construct()
     {
         $this->rootDir = APP_ROOT . '/uploads';
         $this->ensureRootDirectory();
+        $this->rootDir = (string)realpath($this->rootDir);
         $this->db = Database::getInstance();
-        $this->ensureMediaTable();
+    }
+
+    public static function normalizeUploadedFiles(array $files): array
+    {
+        if (array_key_exists('name', $files) && array_key_exists('tmp_name', $files)) {
+            if (!is_array($files['name'])) {
+                return ($files['name'] ?? '') === '' ? [] : [$files];
+            }
+            $normalized = [];
+            foreach (array_keys($files['name']) as $key) {
+                $child = [];
+                foreach (['name', 'type', 'tmp_name', 'error', 'size'] as $field) {
+                    $child[$field] = $files[$field][$key] ?? ($field === 'error' ? UPLOAD_ERR_NO_FILE : '');
+                }
+                array_push($normalized, ...self::normalizeUploadedFiles($child));
+            }
+            return $normalized;
+        }
+        $normalized = [];
+        foreach ($files as $file) {
+            if (is_array($file)) array_push($normalized, ...self::normalizeUploadedFiles($file));
+        }
+        return $normalized;
     }
 
     public function getDefaultUploadDirectory(): string
@@ -121,7 +146,7 @@ class MediaManager
             'directory_public_path' => $this->directoryPublicPath($directory),
             'directory_display' => $directory === '' ? '/uploads' : '/uploads/' . $directory,
             'breadcrumbs' => $this->buildBreadcrumbs($directory),
-            'folders' => $folders = $this->listFolders($absoluteDirectory, $directory, $search),
+            'folders' => $folders = $this->listFolders($directory, $search),
             'files' => $files = $this->queryFiles($directory, $search, $type, false, $sort),
             'folder_tree' => $this->buildFolderTree('', $directory),
             'current_stats' => [
@@ -172,150 +197,167 @@ class MediaManager
 
     public function uploadFiles(array $files, ?string $directory = null, bool $imagesOnly = false): array
     {
-        $directory = $directory === null ? $this->getDefaultUploadDirectory() : $this->normalizeDirectory($directory);
-        $absoluteDirectory = $this->absoluteDirectory($directory, true);
+        return $this->uploadBatch($files, $directory, $imagesOnly, 'media_manager');
+    }
 
-        $uploaded = [];
-        $messages = [];
-        $processingMessages = [];
+    public function uploadImage(array $file, string $source = 'media_manager'): array
+    {
+        $result = $this->uploadBatch([$file], null, true, $source);
+        return $result['uploaded'][0];
+    }
 
-        foreach ($files as $file) {
-            if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
-                continue;
-            }
+    private function uploadBatch(array $files, ?string $directory, bool $imagesOnly, string $source): array
+    {
+        return $this->withIndexLock(function () use ($files, $directory, $imagesOnly, $source): array {
+            $directory = $directory === null ? $this->getDefaultUploadDirectory() : $this->normalizeDirectory($directory);
+            $absoluteDirectory = $this->absoluteDirectory($directory, true);
 
-            [$ok, $result] = $this->storeUploadedFile($file, $absoluteDirectory, $directory, $imagesOnly);
-            if ($ok) {
-                $uploaded[] = $result;
-                foreach (($result['processing_messages'] ?? []) as $notice) {
-                    if (is_string($notice)) $processingMessages[] = ($result['original_name'] ?? $result['storage_name']) . '：' . $notice;
+            $uploaded = [];
+            $messages = [];
+            $processingMessages = [];
+
+            foreach (self::normalizeUploadedFiles($files) as $file) {
+                if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+                    continue;
                 }
-            } else {
-                $messages[] = $result;
+
+                [$ok, $result] = $this->storeUploadedFile($file, $absoluteDirectory, $directory, $imagesOnly, $source);
+                if ($ok) {
+                    $uploaded[] = $result;
+                    foreach (($result['processing_messages'] ?? []) as $notice) {
+                        if (is_string($notice)) $processingMessages[] = ($result['original_name'] ?? $result['storage_name']) . '：' . $notice;
+                    }
+                } else {
+                    $messages[] = $result;
+                }
             }
-        }
 
-        if ($uploaded === []) {
-            throw new \RuntimeException($messages[0] ?? '上传失败');
-        }
+            if ($uploaded === []) {
+                throw new \RuntimeException($messages[0] ?? '上传失败');
+            }
 
-        $this->indexSynchronized = false;
-
-        return [
-            'uploaded' => $uploaded,
-            'messages' => $messages,
-            'processing_messages' => $processingMessages,
-            'directory' => $directory,
-        ];
+            return [
+                'uploaded' => $uploaded,
+                'messages' => $messages,
+                'processing_messages' => $processingMessages,
+                'directory' => $directory,
+            ];
+        });
     }
 
     public function updateFileMetadata(string $path, string $title, string $originalName): array
     {
-        $this->synchronizeIndex();
+        return $this->withIndexLock(function () use ($path, $title, $originalName): array {
+            $absolutePath = $this->absoluteFilePath($path);
+            if (!is_file($absolutePath)) {
+                throw new \RuntimeException('文件不存在');
+            }
 
-        $absolutePath = $this->absoluteFilePath($path);
-        if (!is_file($absolutePath)) {
-            throw new \RuntimeException('文件不存在');
-        }
+            $originalName = trim($originalName);
+            if ($originalName === '') {
+                throw new \RuntimeException('原始文件名不能为空');
+            }
 
-        $originalName = trim($originalName);
-        if ($originalName === '') {
-            throw new \RuntimeException('原始文件名不能为空');
-        }
+            $publicPath = $this->absolutePathToPublicPath($absolutePath);
+            $existing = $this->findMediaRecordByPublicPath($publicPath);
+            $updatedAt = gmdate('c');
+            $metadata = [
+                'original_name' => $this->sanitizeOriginalFilename($originalName),
+                'title' => $this->sanitizeMediaTitle($title),
+                'updated_at' => $updatedAt,
+            ];
 
-        $publicPath = $this->absolutePathToPublicPath($absolutePath);
-        $existing = $this->findMediaRecordByPublicPath($publicPath);
-        $updatedAt = gmdate('c');
-        $metadata = [
-            'original_name' => $this->sanitizeOriginalFilename($originalName),
-            'title' => $this->sanitizeMediaTitle($title),
-            'updated_at' => $updatedAt,
-        ];
+            if ($existing === null) {
+                $directory = $this->directoryFromAbsolutePath($absolutePath);
+                $record = $this->buildMediaMetadata($absolutePath, $directory, $metadata + [
+                    'created_at' => $updatedAt,
+                ]);
+                $record['updated_at'] = $updatedAt;
+                $this->upsertMediaRecord($record);
+                $this->indexDirectory($directory);
 
-        if ($existing === null) {
-            $directory = $this->directoryFromAbsolutePath($absolutePath);
-            $record = $this->buildMediaMetadata($absolutePath, $directory, $metadata + [
-                'created_at' => $updatedAt,
-            ]);
-            $record['updated_at'] = $updatedAt;
-            $this->upsertMediaRecord($record);
+                return $this->hydrateMediaRecord($record);
+            }
 
-            return $this->hydrateMediaRecord($record);
-        }
+            $stmt = $this->db->prepare(
+                'UPDATE media_files
+                    SET original_name = :original_name,
+                        title = :title,
+                        updated_at = :updated_at
+                  WHERE public_path = :public_path'
+            );
+            $stmt->bindValue(':original_name', $metadata['original_name'], SQLITE3_TEXT);
+            $stmt->bindValue(':title', $metadata['title'], SQLITE3_TEXT);
+            $stmt->bindValue(':updated_at', $updatedAt, SQLITE3_TEXT);
+            $stmt->bindValue(':public_path', $publicPath, SQLITE3_TEXT);
 
-        $stmt = $this->db->prepare(
-            'UPDATE media_files
-                SET original_name = :original_name,
-                    title = :title,
-                    updated_at = :updated_at
-              WHERE public_path = :public_path'
-        );
-        $stmt->bindValue(':original_name', $metadata['original_name'], SQLITE3_TEXT);
-        $stmt->bindValue(':title', $metadata['title'], SQLITE3_TEXT);
-        $stmt->bindValue(':updated_at', $updatedAt, SQLITE3_TEXT);
-        $stmt->bindValue(':public_path', $publicPath, SQLITE3_TEXT);
+            if ($stmt->execute() === false) {
+                throw new \RuntimeException('文件信息更新失败');
+            }
 
-        if ($stmt->execute() === false) {
-            throw new \RuntimeException('文件信息更新失败');
-        }
+            $existing['original_name'] = $metadata['original_name'];
+            $existing['title'] = $metadata['title'];
+            $existing['updated_at'] = $updatedAt;
 
-        $existing['original_name'] = $metadata['original_name'];
-        $existing['title'] = $metadata['title'];
-        $existing['updated_at'] = $updatedAt;
-
-        return $this->hydrateMediaRecord($existing);
+            return $this->hydrateMediaRecord($existing);
+        });
     }
 
     public function createFolder(string $parentDirectory, string $folderName): array
     {
-        $parentDirectory = $this->normalizeDirectory($parentDirectory);
-        $folderName = trim($folderName);
+        return $this->withIndexLock(function () use ($parentDirectory, $folderName): array {
+            $parentDirectory = $this->normalizeDirectory($parentDirectory);
+            $folderName = trim($folderName);
 
-        if ($folderName === '') {
-            throw new \RuntimeException('文件夹名称不能为空');
-        }
+            if ($folderName === '') {
+                throw new \RuntimeException('文件夹名称不能为空');
+            }
 
-        if (!preg_match('/^[\p{L}\p{N}][\p{L}\p{N}\s._-]{0,99}$/u', $folderName) || str_starts_with($folderName, '.')) {
-            throw new \RuntimeException('文件夹名称包含非法字符');
-        }
+            if (!preg_match('/^[\p{L}\p{N}][\p{L}\p{N}\s._-]{0,99}$/u', $folderName) || str_starts_with($folderName, '.')) {
+                throw new \RuntimeException('文件夹名称包含非法字符');
+            }
 
-        $targetDirectory = $parentDirectory === '' ? $folderName : $parentDirectory . '/' . $folderName;
-        $absoluteTarget = $this->absoluteDirectory($targetDirectory, false);
+            $targetDirectory = $parentDirectory === '' ? $folderName : $parentDirectory . '/' . $folderName;
+            $absoluteTarget = $this->absoluteDirectory($targetDirectory, false);
 
-        if (is_dir($absoluteTarget)) {
-            throw new \RuntimeException('文件夹已存在');
-        }
+            if (is_dir($absoluteTarget)) {
+                throw new \RuntimeException('文件夹已存在');
+            }
 
-        if (!mkdir($absoluteTarget, 0755, true) && !is_dir($absoluteTarget)) {
-            throw new \RuntimeException('文件夹创建失败');
-        }
+            if (!mkdir($absoluteTarget, 0755, true) && !is_dir($absoluteTarget)) {
+                throw new \RuntimeException('文件夹创建失败');
+            }
 
-        clearstatcache(true, $absoluteTarget);
+            clearstatcache(true, $absoluteTarget);
+            $this->indexDirectory($targetDirectory);
 
-        return [
-            'directory' => $targetDirectory,
-            'public_path' => $this->directoryPublicPath($targetDirectory),
-        ];
+            return [
+                'directory' => $targetDirectory,
+                'public_path' => $this->directoryPublicPath($targetDirectory),
+            ];
+        });
     }
 
     public function deleteFile(string $path): void
     {
-        $absolutePath = $this->absoluteFilePath($path);
-        if (!is_file($absolutePath)) {
-            throw new \RuntimeException('文件不存在');
-        }
+        $this->withIndexLock(function () use ($path): void {
+            $absolutePath = $this->absoluteFilePath($path);
+            if (!is_file($absolutePath)) {
+                throw new \RuntimeException('文件不存在');
+            }
 
-        $publicPath = $this->absolutePathToPublicPath($absolutePath);
-        if (!unlink($absolutePath)) {
-            throw new \RuntimeException('删除文件失败');
-        }
+            $publicPath = $this->absolutePathToPublicPath($absolutePath);
+            if (!unlink($absolutePath)) {
+                throw new \RuntimeException('删除文件失败');
+            }
 
-        $stmt = $this->db->prepare('DELETE FROM media_files WHERE public_path = :public_path');
-        $stmt->bindValue(':public_path', $publicPath, SQLITE3_TEXT);
-        $stmt->execute();
+            $stmt = $this->db->prepare('DELETE FROM media_files WHERE public_path = :public_path');
+            $stmt->bindValue(':public_path', $publicPath, SQLITE3_TEXT);
+            $this->executeIndexWrite($stmt);
 
-        clearstatcache(true, $absolutePath);
-        $this->indexSynchronized = false;
+            clearstatcache(true, $absolutePath);
+            $this->indexDirectory($this->directoryFromAbsolutePath($absolutePath));
+        });
     }
 
     public function deleteFiles(array $paths): array
@@ -349,30 +391,36 @@ class MediaManager
 
     public function deleteFolder(string $directory): void
     {
-        $directory = $this->normalizeDirectory($directory);
-        if ($directory === '') {
-            throw new \RuntimeException('不能删除根目录');
-        }
-
-        $absoluteDirectory = $this->absoluteDirectory($directory, false);
-        if (!is_dir($absoluteDirectory)) {
-            throw new \RuntimeException('文件夹不存在');
-        }
-
-        $items = scandir($absoluteDirectory);
-        if ($items === false) {
-            throw new \RuntimeException('无法读取文件夹');
-        }
-
-        foreach ($items as $item) {
-            if ($item !== '.' && $item !== '..' && !$this->shouldIgnoreItem($item)) {
-                throw new \RuntimeException('请先清空文件夹后再删除');
+        $this->withIndexLock(function () use ($directory): void {
+            $directory = $this->normalizeDirectory($directory);
+            if ($directory === '') {
+                throw new \RuntimeException('不能删除根目录');
             }
-        }
 
-        if (!rmdir($absoluteDirectory)) {
-            throw new \RuntimeException('删除文件夹失败');
-        }
+            $absoluteDirectory = $this->absoluteDirectory($directory, false);
+            if (!is_dir($absoluteDirectory)) {
+                throw new \RuntimeException('文件夹不存在');
+            }
+
+            $items = scandir($absoluteDirectory);
+            if ($items === false) {
+                throw new \RuntimeException('无法读取文件夹');
+            }
+
+            foreach ($items as $item) {
+                if ($item !== '.' && $item !== '..' && !$this->shouldIgnoreItem($item)) {
+                    throw new \RuntimeException('请先清空文件夹后再删除');
+                }
+            }
+
+            if (!rmdir($absoluteDirectory)) {
+                throw new \RuntimeException('删除文件夹失败');
+            }
+            $stmt = $this->db->prepare('DELETE FROM media_directories WHERE directory = :directory');
+            $stmt->bindValue(':directory', $directory, SQLITE3_TEXT);
+            $this->executeIndexWrite($stmt);
+            $this->indexDirectory(dirname($directory) === '.' ? '' : dirname($directory));
+        });
     }
 
     public function connectorResponse(string $directory, string $mode = 'files', bool $onlyImages = false): array
@@ -546,80 +594,117 @@ class MediaManager
         }
     }
 
-    private function ensureMediaTable(): void
+    private function executeIndexWrite(\SQLite3Stmt $stmt): void
     {
-        $this->db->exec("
-            CREATE TABLE IF NOT EXISTS media_files (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                original_name TEXT NOT NULL,
-                storage_name TEXT NOT NULL,
-                title TEXT,
-                alt_text TEXT,
-                directory TEXT NOT NULL DEFAULT '',
-                public_path TEXT NOT NULL UNIQUE,
-                media_type TEXT NOT NULL DEFAULT 'image',
-                mime_type TEXT,
-                extension TEXT,
-                size INTEGER NOT NULL DEFAULT 0,
-                width INTEGER NOT NULL DEFAULT 0,
-                height INTEGER NOT NULL DEFAULT 0,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS idx_media_files_directory ON media_files(directory);
-            CREATE INDEX IF NOT EXISTS idx_media_files_media_type ON media_files(media_type);
-            CREATE INDEX IF NOT EXISTS idx_media_files_created_at ON media_files(created_at DESC);
-            CREATE INDEX IF NOT EXISTS idx_media_files_original_name ON media_files(original_name);
-        ");
+        if ($stmt->execute() === false) throw new \RuntimeException('媒体索引更新失败：' . $this->db->lastErrorMsg());
+    }
+
+    private function withIndexLock(callable $operation): mixed
+    {
+        if (self::$indexLock !== null) return $operation();
+        $handle = fopen(APP_ROOT . '/storage/media-index.lock', 'c');
+        if ($handle === false) throw new \RuntimeException('无法打开媒体索引锁');
+        try {
+            if (!flock($handle, LOCK_EX)) throw new \RuntimeException('无法锁定媒体索引');
+            self::$indexLock = $handle;
+            return $operation();
+        } finally {
+            self::$indexLock = null;
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
     }
 
     private function synchronizeIndex(): void
     {
-        if ($this->indexSynchronized) {
-            return;
+        if ($this->indexSynchronized) return;
+        if (!$this->db->querySingle('SELECT initialized_at FROM media_index_state WHERE id = 1')) {
+            $this->withIndexLock(function (): void {
+                // Another request may have initialized the index while we waited.
+                if (!$this->db->querySingle('SELECT initialized_at FROM media_index_state WHERE id = 1')) {
+                    $this->rebuildIndex();
+                }
+            });
         }
-
         $this->indexSynchronized = true;
+    }
 
-        $existing = [];
-        $result = $this->db->query('SELECT * FROM media_files');
-        while ($row = $result->fetchArray(SQLITE3_ASSOC)) {
-            $existing[$row['public_path']] = $row;
-        }
+    /** Explicitly reconcile files imported/changed outside the media service. */
+    public function rebuildIndex(): array
+    {
+        return $this->withIndexLock(function (): array {
+            $report = Transaction::run($this->db, function (): array {
+                $existing = [];
+                $result = $this->db->query('SELECT * FROM media_files');
+                while ($row = $result->fetchArray(SQLITE3_ASSOC)) $existing[$row['public_path']] = $row;
+                $directories = [];
+                $result = $this->db->query('SELECT directory FROM media_directories');
+                while ($row = $result->fetchArray(SQLITE3_ASSOC)) $directories[$row['directory']] = true;
 
-        $seen = [];
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($this->rootDir, \FilesystemIterator::SKIP_DOTS)
-        );
+                $report = ['files' => 0, 'updated' => 0, 'removed' => 0];
+                $filter = new \RecursiveCallbackFilterIterator(
+                    new \RecursiveDirectoryIterator($this->rootDir, \FilesystemIterator::SKIP_DOTS),
+                    fn(\SplFileInfo $item): bool => !$item->isLink() && !$this->shouldIgnoreItem($item->getFilename())
+                );
+                $iterator = new \RecursiveIteratorIterator($filter, \RecursiveIteratorIterator::SELF_FIRST);
+                foreach ($iterator as $item) {
+                    $absolutePath = $item->getPathname();
+                    if ($item->isDir()) {
+                        $directory = substr($this->absolutePathToPublicPath($absolutePath), strlen('/uploads/'));
+                        $this->indexDirectory($directory, false);
+                        unset($directories[$directory]);
+                        continue;
+                    }
+                    if (!$item->isFile()) continue;
+                    $publicPath = $this->absolutePathToPublicPath($absolutePath);
+                    $old = $existing[$publicPath] ?? [];
+                    if ($old === [] || (int)($old['file_mtime'] ?? 0) !== $item->getMTime() || (int)$old['size'] !== $item->getSize()) {
+                        $this->upsertMediaRecord($this->buildMediaMetadata($absolutePath, $this->directoryFromAbsolutePath($absolutePath), $old));
+                        $report['updated']++;
+                    }
+                    unset($existing[$publicPath]);
+                    $report['files']++;
+                }
+                $delete = $this->db->prepare('DELETE FROM media_files WHERE public_path = :path');
+                foreach (array_keys($existing) as $path) {
+                    $delete->bindValue(':path', $path, SQLITE3_TEXT);
+                    $this->executeIndexWrite($delete);
+                    $report['removed']++;
+                }
+                $deleteDirectory = $this->db->prepare('DELETE FROM media_directories WHERE directory = :directory');
+                foreach (array_keys($directories) as $directory) {
+                    $deleteDirectory->bindValue(':directory', $directory, SQLITE3_TEXT);
+                    $this->executeIndexWrite($deleteDirectory);
+                }
+                $state = $this->db->prepare('INSERT INTO media_index_state (id, initialized_at) VALUES (1, :now)
+                    ON CONFLICT(id) DO UPDATE SET initialized_at = excluded.initialized_at');
+                $state->bindValue(':now', gmdate('c'), SQLITE3_TEXT);
+                $this->executeIndexWrite($state);
+                return $report;
+            });
+            $this->indexSynchronized = true;
+            return $report;
+        });
+    }
 
-        foreach ($iterator as $item) {
-            if (!$item->isFile()) {
-                continue;
-            }
-
-            $filename = $item->getFilename();
-            if ($this->shouldIgnoreItem($filename)) {
-                continue;
-            }
-
-            $absolutePath = $item->getPathname();
-            $publicPath = $this->absolutePathToPublicPath($absolutePath);
-            $seen[$publicPath] = true;
-            $directory = $this->directoryFromAbsolutePath($absolutePath);
-
-            $this->upsertMediaRecord($this->buildMediaMetadata(
-                $absolutePath,
-                $directory,
-                $existing[$publicPath] ?? []
-            ));
-        }
-
-        foreach (array_keys($existing) as $publicPath) {
-            if (!isset($seen[$publicPath])) {
-                $stmt = $this->db->prepare('DELETE FROM media_files WHERE public_path = :public_path');
-                $stmt->bindValue(':public_path', $publicPath, SQLITE3_TEXT);
-                $stmt->execute();
-            }
+    private function indexDirectory(string $directory, bool $includeParents = true): void
+    {
+        while ($directory !== '' && $directory !== '.') {
+            $parent = dirname($directory);
+            $parent = $parent === '.' ? '' : $parent;
+            $absolute = $this->rootDir . '/' . $directory;
+            clearstatcache(true, $absolute);
+            $stmt = $this->db->prepare('INSERT INTO media_directories (directory, parent_directory, name, modified_at)
+                VALUES (:directory, :parent, :name, :mtime)
+                ON CONFLICT(directory) DO UPDATE SET modified_at = excluded.modified_at
+                WHERE media_directories.modified_at <> excluded.modified_at');
+            $stmt->bindValue(':directory', $directory, SQLITE3_TEXT);
+            $stmt->bindValue(':parent', $parent, SQLITE3_TEXT);
+            $stmt->bindValue(':name', basename($directory), SQLITE3_TEXT);
+            $stmt->bindValue(':mtime', filemtime($absolute) ?: time(), SQLITE3_INTEGER);
+            $this->executeIndexWrite($stmt);
+            if (!$includeParents) break;
+            $directory = $parent;
         }
     }
 
@@ -646,7 +731,7 @@ class MediaManager
             $realTarget = realpath($absolute);
         }
 
-        if ($realTarget === false || !str_starts_with($realTarget, $realBase)) {
+        if ($realTarget === false || ($realTarget !== $realBase && !str_starts_with($realTarget, $realBase . DIRECTORY_SEPARATOR))) {
             throw new \RuntimeException('无效的目录路径');
         }
 
@@ -674,14 +759,14 @@ class MediaManager
         $realBase = realpath($this->rootDir);
         $realPath = realpath($absolutePath);
 
-        if ($realBase === false || $realPath === false || !str_starts_with($realPath, $realBase)) {
+        if ($realBase === false || $realPath === false || !str_starts_with($realPath, $realBase . DIRECTORY_SEPARATOR)) {
             throw new \RuntimeException('无效的文件路径');
         }
 
         return $realPath;
     }
 
-    private function storeUploadedFile(array $file, string $absoluteDirectory, string $directory, bool $imagesOnly): array
+    private function storeUploadedFile(array $file, string $absoluteDirectory, string $directory, bool $imagesOnly, string $source): array
     {
         if (!empty($file['error'])) {
             return [false, '上传失败'];
@@ -719,7 +804,7 @@ class MediaManager
             \plugin_event('media.uploaded', [
                 'path' => '/uploads/' . ($directory !== '' ? $directory . '/' : '') . $filename,
                 'type' => $detected['type'],
-                'source' => 'media_manager',
+                'source' => $source,
             ]);
         }
 
@@ -733,6 +818,7 @@ class MediaManager
             'created_at' => gmdate('c'),
         ]);
         $this->upsertMediaRecord($metadata);
+        $this->indexDirectory($directory);
 
         $item = $this->hydrateMediaRecord($metadata);
         if (function_exists('plugin_filter')) $item = \plugin_filter('media.upload_result', $item, ['path' => $metadata['public_path']]);
@@ -812,6 +898,7 @@ class MediaManager
             'height' => $height,
             'created_at' => $createdAt,
             'updated_at' => gmdate('c', $mtime),
+            'file_mtime' => $mtime,
         ];
     }
 
@@ -820,10 +907,10 @@ class MediaManager
         $stmt = $this->db->prepare(
             'INSERT INTO media_files (
                 original_name, storage_name, title, alt_text, directory, public_path,
-                media_type, mime_type, extension, size, width, height, created_at, updated_at
+                media_type, mime_type, extension, size, width, height, created_at, updated_at, file_mtime
             ) VALUES (
                 :original_name, :storage_name, :title, :alt_text, :directory, :public_path,
-                :media_type, :mime_type, :extension, :size, :width, :height, :created_at, :updated_at
+                :media_type, :mime_type, :extension, :size, :width, :height, :created_at, :updated_at, :file_mtime
             )
             ON CONFLICT(public_path) DO UPDATE SET
                 original_name = excluded.original_name,
@@ -837,7 +924,8 @@ class MediaManager
                 size = excluded.size,
                 width = excluded.width,
                 height = excluded.height,
-                updated_at = excluded.updated_at'
+                updated_at = excluded.updated_at,
+                file_mtime = excluded.file_mtime'
         );
 
         $stmt->bindValue(':original_name', $metadata['original_name'], SQLITE3_TEXT);
@@ -854,81 +942,52 @@ class MediaManager
         $stmt->bindValue(':height', (int)$metadata['height'], SQLITE3_INTEGER);
         $stmt->bindValue(':created_at', $metadata['created_at'], SQLITE3_TEXT);
         $stmt->bindValue(':updated_at', $metadata['updated_at'], SQLITE3_TEXT);
-        $stmt->execute();
+        $stmt->bindValue(':file_mtime', $metadata['file_mtime'], SQLITE3_INTEGER);
+        $this->executeIndexWrite($stmt);
     }
 
-    private function listFolders(string $absoluteDirectory, string $directory, string $search = ''): array
+    private function listFolders(string $directory, string $search = ''): array
     {
-        clearstatcache(true, $absoluteDirectory);
-        $items = scandir($absoluteDirectory);
-        if ($items === false) {
-            throw new \RuntimeException('无法读取目录');
-        }
-
+        $stmt = $this->db->prepare('SELECT d.*,
+            (SELECT COUNT(*) FROM media_files f WHERE f.directory = d.directory)
+            + (SELECT COUNT(*) FROM media_directories c WHERE c.parent_directory = d.directory) AS item_count
+            FROM media_directories d WHERE parent_directory = :parent');
+        $stmt->bindValue(':parent', $directory, SQLITE3_TEXT);
+        $result = $stmt->execute();
         $search = trim(mb_strtolower($search));
         $folders = [];
-
-        foreach ($items as $itemName) {
-            if ($itemName === '.' || $itemName === '..' || $this->shouldIgnoreItem($itemName)) {
-                continue;
-            }
-
-            $absolutePath = $absoluteDirectory . '/' . $itemName;
-            if (!is_dir($absolutePath)) {
-                continue;
-            }
-
-            if ($search !== '' && !str_contains(mb_strtolower($itemName), $search)) {
-                continue;
-            }
-
-            $childDirectory = $directory === '' ? $itemName : $directory . '/' . $itemName;
+        while ($row = $result->fetchArray(SQLITE3_ASSOC)) {
+            if ($search !== '' && !str_contains(mb_strtolower($row['name']), $search)) continue;
             $folders[] = [
-                'name' => $itemName,
-                'directory' => $childDirectory,
-                'public_path' => $this->directoryPublicPath($childDirectory),
-                'modified_at' => filemtime($absolutePath) ?: time(),
-                'item_count' => $this->countDirectoryItems($absolutePath),
+                'name' => $row['name'], 'directory' => $row['directory'],
+                'public_path' => $this->directoryPublicPath($row['directory']),
+                'modified_at' => (int)$row['modified_at'], 'item_count' => (int)$row['item_count'],
             ];
         }
-
         usort($folders, static fn(array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));
-
         return $folders;
     }
 
     private function buildFolderTree(string $directory = '', string $currentDirectory = ''): array
     {
-        $absoluteDirectory = $this->absoluteDirectory($directory, false);
-        $items = scandir($absoluteDirectory);
-        if ($items === false) {
-            return [];
-        }
-
-        $nodes = [];
-        foreach ($items as $itemName) {
-            if ($itemName === '.' || $itemName === '..' || $this->shouldIgnoreItem($itemName)) {
-                continue;
+        $grouped = [];
+        $result = $this->db->query('SELECT directory, parent_directory, name FROM media_directories');
+        while ($row = $result->fetchArray(SQLITE3_ASSOC)) $grouped[$row['parent_directory']][] = $row;
+        $build = static function (string $parent) use (&$build, $grouped, $currentDirectory): array {
+            $nodes = [];
+            foreach ($grouped[$parent] ?? [] as $row) {
+                $child = $row['directory'];
+                $nodes[] = [
+                    'name' => $row['name'], 'directory' => $child,
+                    'is_current' => $child === $currentDirectory,
+                    'is_ancestor' => $currentDirectory !== '' && str_starts_with($currentDirectory . '/', $child . '/'),
+                    'children' => $build($child),
+                ];
             }
-
-            $absolutePath = $absoluteDirectory . '/' . $itemName;
-            if (!is_dir($absolutePath)) {
-                continue;
-            }
-
-            $childDirectory = $directory === '' ? $itemName : $directory . '/' . $itemName;
-            $nodes[] = [
-                'name' => $itemName,
-                'directory' => $childDirectory,
-                'is_current' => $childDirectory === $currentDirectory,
-                'is_ancestor' => $currentDirectory !== '' && str_starts_with($currentDirectory . '/', $childDirectory . '/'),
-                'children' => $this->buildFolderTree($childDirectory, $currentDirectory),
-            ];
-        }
-
-        usort($nodes, static fn(array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));
-
-        return $nodes;
+            usort($nodes, static fn(array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));
+            return $nodes;
+        };
+        return $build($directory);
     }
 
     private function queryFiles(string $directory, string $search, string $type, bool $ignoreDirectoryWhenRootSearch = false, string $sort = 'date_desc'): array
@@ -1167,40 +1226,9 @@ class MediaManager
         return $breadcrumbs;
     }
 
-    private function countDirectoryItems(string $absoluteDirectory): int
-    {
-        clearstatcache(true, $absoluteDirectory);
-
-        $items = scandir($absoluteDirectory);
-        if ($items === false) {
-            return 0;
-        }
-
-        $count = 0;
-        foreach ($items as $item) {
-            if ($item !== '.' && $item !== '..' && !$this->shouldIgnoreItem($item)) {
-                $count++;
-            }
-        }
-
-        return $count;
-    }
-
     private function countFolders(): int
     {
-        $count = 0;
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($this->rootDir, \FilesystemIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::SELF_FIRST
-        );
-
-        foreach ($iterator as $item) {
-            if ($item->isDir() && !$this->shouldIgnoreItem($item->getFilename())) {
-                $count++;
-            }
-        }
-
-        return $count;
+        return (int)$this->db->querySingle('SELECT COUNT(*) FROM media_directories');
     }
 
     private function shouldIgnoreItem(string $name): bool
