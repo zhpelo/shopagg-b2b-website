@@ -1,0 +1,15 @@
+.git/
+.github/
+.DS_Store
+.env
+.htaccess
+node_modules/
+storage/
+uploads/
+assets/plugins/
+dist/
+tests/
+tools/
+Documents/
+*.log
+*.map

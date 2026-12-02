@@ -1,0 +1,20 @@
+services:
+  shopagg:
+    build: .
+    container_name: shopagg-cms
+    restart: unless-stopped
+    ports:
+      - "${SHOPAGG_PORT:-8080}:80"
+    volumes:
+      - shopagg_storage:/var/www/html/storage
+      - shopagg_uploads:/var/www/html/uploads
+      - shopagg_themes:/var/www/html/themes
+      - shopagg_plugin_assets:/var/www/html/assets/plugins
+    environment:
+      TZ: UTC
+
+volumes:
+  shopagg_storage:
+  shopagg_uploads:
+  shopagg_themes:
+  shopagg_plugin_assets:
