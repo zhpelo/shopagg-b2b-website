@@ -14,6 +14,8 @@ use App\Controllers\AppStoreController;
 
 function register_routes(Router $router): void {
     $router->add('GET', '/admin/app-store', [AppStoreController::class, 'index']);
+    $router->add('GET', '/admin/app-store/licenses/check', [AppStoreController::class, 'checkLicense']);
+    $router->add('POST', '/admin/app-store/wechat-pay/dismiss', [AppStoreController::class, 'dismissWechatPay']);
     $router->add('GET', '/admin/app-store/settings', [AdminController::class, 'appStoreSettings']);
     $router->add('POST', '/admin/app-store/settings', [AdminController::class, 'themeAppStoreSettings']);
     // 插件平台：Cron 使用独立 Token；管理路由由 PluginAdminController 强制管理员认证。
@@ -24,6 +26,7 @@ function register_routes(Router $router): void {
     $router->add('POST', '/admin/app-store/plugins/upload', [PluginAdminController::class, 'upload']);
     $router->add('GET', '/admin/app-store/plugins/market', [PluginAdminController::class, 'market']);
     $router->add('POST', '/admin/app-store/plugins/install', [PluginAdminController::class, 'installMarket']);
+    $router->add('POST', '/admin/app-store/plugins/purchase', [PluginAdminController::class, 'purchaseMarket']);
     $router->add('POST', '/admin/app-store/plugins/action', [PluginAdminController::class, 'action']);
     $router->add('GET', '/admin/app-store/plugins/settings', [PluginAdminController::class, 'settings']);
     $router->add('POST', '/admin/app-store/plugins/settings', [PluginAdminController::class, 'saveSettings']);

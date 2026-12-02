@@ -1784,12 +1784,15 @@ class AdminController extends Controller {
      */
     public function appStoreSettings(): void {
         $client = $this->makeAppStoreClient();
+        $rawReturn = trim((string)($_GET['return_to'] ?? ''));
+        $returnTo = $rawReturn !== '' ? \App\Services\AppStorePurchaseService::safeReturnPath($rawReturn, '') : '';
         $this->renderAdmin('App Store 账户设置', $this->renderView('admin/app-store/settings', [
             'appStore' => [
                 'has_token' => $client->hasToken(),
                 'masked_token' => $client->maskedToken(),
                 'site_domain' => $this->appStoreLicenseDomain(),
                 'token_url' => 'https://www.shopagg.com/dashboard/api-tokens',
+                'return_to' => $returnTo,
             ],
         ]));
     }
@@ -1825,11 +1828,12 @@ class AdminController extends Controller {
         );
 
         $siteDomain = $this->appStoreLicenseDomain();
+        $themeAccess = \App\Services\AppStorePurchaseService::resolveAccess($client, $resourceId, $resource, $siteDomain);
         $appStore = [
             'masked_token' => $client->maskedToken(),
             'site_domain' => $siteDomain,
-            'theme_access' => $this->resolveAppStoreThemeAccess($client, $resourceId, $resource, $siteDomain),
-            'wechat_pay' => $this->appStoreWechatPayState(),
+            'theme_access' => $themeAccess,
+            'wechat_pay' => \App\Services\AppStorePurchaseService::wechatPayState($resourceId, 'theme'),
         ];
 
         $title = '主题详情 - ' . (string)($resource['name'] ?? 'App Store B2B 网站主题');
@@ -1965,21 +1969,26 @@ class AdminController extends Controller {
 
         $apiToken = trim((string)($_POST['api_token'] ?? ''));
         $clearToken = isset($_POST['clear_token']) && (string)$_POST['clear_token'] === '1';
+        $rawReturn = trim((string)($_POST['return_to'] ?? ''));
+        $returnTo = $rawReturn !== '' ? \App\Services\AppStorePurchaseService::safeReturnPath($rawReturn, '/admin/app-store/settings') : '/admin/app-store/settings';
+        $settingsWithReturn = $returnTo !== '/admin/app-store/settings'
+            ? '/admin/app-store/settings?return_to=' . rawurlencode($returnTo)
+            : '/admin/app-store/settings';
 
         if ($clearToken) {
             $this->settingModel()->set('app_store_api_token', '');
-            unset($_SESSION['app_store_wechat_pay']);
+            \App\Services\AppStorePurchaseService::clearWechatPayState();
             $this->redirect('/admin/app-store/settings?success=' . urlencode('已解除当前站点的 SHOPAGG 账户绑定'));
         }
 
         if ($apiToken === '') {
-            $this->redirect('/admin/app-store/settings?error=' . urlencode('请输入 App Store API Token'));
+            $this->redirect(\App\Services\AppStorePurchaseService::pathWithMessage($settingsWithReturn, 'error', '请输入 App Store API Token'));
         }
 
         $client = new AppStoreClient($this->defaultAppStoreApiBase(), $apiToken);
         $accountResponse = $client->me();
         if (!$accountResponse['ok']) {
-            $this->redirect('/admin/app-store/settings?error=' . urlencode('Token 验证失败：' . $this->appStoreResponseMessage($accountResponse)));
+            $this->redirect(\App\Services\AppStorePurchaseService::pathWithMessage($settingsWithReturn, 'error', 'Token 验证失败：' . $this->appStoreResponseMessage($accountResponse)));
         }
 
         $account = is_array($accountResponse['data'] ?? null) ? $accountResponse['data'] : [];
@@ -1987,7 +1996,7 @@ class AdminController extends Controller {
 
         $this->settingModel()->set('app_store_api_token', $apiToken);
 
-        $this->redirect('/admin/app-store/settings?success=' . urlencode('Token 验证成功，当前站点已绑定 SHOPAGG 账户：' . $accountLabel));
+        $this->redirect(\App\Services\AppStorePurchaseService::pathWithMessage($returnTo, 'success', 'Token 验证成功，当前站点已绑定 SHOPAGG 账户：' . $accountLabel));
     }
 
     /**
@@ -2075,50 +2084,18 @@ class AdminController extends Controller {
         $client = $this->makeAppStoreClient();
 
         try {
-            $orderResponse = $client->createOrder($resourceId);
-            if (!$orderResponse['ok']) {
-                throw new \RuntimeException($this->appStoreResponseMessage($orderResponse));
+            $result = \App\Services\AppStorePurchaseService::initiatePurchase(
+                $client,
+                $resourceId,
+                $paymentMethod,
+                'theme',
+                'B2B 网站主题'
+            );
+            if ($result['mode'] === 'alipay') {
+                \App\Services\AppStorePurchaseService::renderAlipayForm((string)$result['form_html'], $returnTo, '主题');
             }
 
-            $orderPayload = is_array($orderResponse['data'] ?? null) ? $orderResponse['data'] : [];
-            if (!empty($orderPayload['owned'])) {
-                $this->redirect($this->pathWithMessage($returnTo, 'success', '该主题已拥有授权，可以直接下载安装'));
-            }
-
-            $order = is_array($orderPayload['order'] ?? null) ? $orderPayload['order'] : [];
-            $orderId = (string)($order['id'] ?? '');
-            if ($orderId === '') {
-                throw new \RuntimeException('App Store 订单创建成功但未返回订单号');
-            }
-
-            $payResponse = $client->payOrder($orderId, $paymentMethod);
-            if (!$payResponse['ok']) {
-                throw new \RuntimeException($this->appStoreResponseMessage($payResponse));
-            }
-
-            $payPayload = is_array($payResponse['data'] ?? null) ? $payResponse['data'] : [];
-            if ($paymentMethod === 'alipay') {
-                $formHtml = (string)($payPayload['form_html'] ?? '');
-                if ($formHtml === '') {
-                    throw new \RuntimeException('支付宝支付表单生成失败');
-                }
-
-                $this->renderAppStoreAlipayForm($formHtml);
-            }
-
-            $codeUrl = (string)($payPayload['code_url'] ?? '');
-            if ($codeUrl === '') {
-                throw new \RuntimeException('微信支付二维码生成失败');
-            }
-
-            $_SESSION['app_store_wechat_pay'] = [
-                'order_id' => $orderId,
-                'resource_name' => (string)($orderPayload['resource_name'] ?? 'B2B 网站主题'),
-                'code_url' => $codeUrl,
-                'created_at' => time(),
-            ];
-
-            $this->redirect($this->pathWithMessage($returnTo, 'success', '微信支付订单已创建，请在页面顶部查看支付链接'));
+            $this->redirect($this->pathWithMessage($returnTo, 'success', $result['message']));
         } catch (\RuntimeException $e) {
             $this->redirect($this->pathWithMessage($returnTo, 'error', $e->getMessage()));
         }

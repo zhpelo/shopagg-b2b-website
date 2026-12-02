@@ -98,21 +98,13 @@ $lastUpdated = format_date((string)($theme['last_updated'] ?? ''), 'Y-m-d');
         </div>
     <?php endif; ?>
 
-    <?php if (!empty($appStore['wechat_pay'])): ?>
-        <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
-            <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                <div>
-                    <p class="font-semibold">微信支付订单已创建：<?= h($appStore['wechat_pay']['resource_name'] ?? 'SHOPAGG CMS主题') ?></p>
-                    <p class="mt-1 text-emerald-700">订单号：<?= h($appStore['wechat_pay']['order_id'] ?? '') ?>。支付完成后刷新详情页，再点击下载安装。</p>
-                </div>
-                <a href="<?= h($appStore['wechat_pay']['code_url'] ?? '#') ?>" target="_blank" rel="noreferrer" class="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 font-semibold text-white transition hover:bg-emerald-700">
-                    <i class="fas fa-qrcode"></i>
-                    打开微信支付链接
-                </a>
-            </div>
-            <p class="mt-3 break-all rounded-xl bg-white px-3 py-2 font-mono text-xs text-emerald-900"><?= h($appStore['wechat_pay']['code_url'] ?? '') ?></p>
-        </div>
-    <?php endif; ?>
+    <?php
+    if (!empty($appStore['wechat_pay'])) {
+        $wechatPay = $appStore['wechat_pay'];
+        $resourceId = $themeId;
+        require APP_ROOT . '/app/views/admin/app-store/partials/wechat-pay-banner.php';
+    }
+    ?>
 
     <div class="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <div class="grid gap-0 lg:grid-cols-12">
@@ -315,9 +307,14 @@ $lastUpdated = format_date((string)($theme['last_updated'] ?? ''), 'Y-m-d');
 
                 <div class="space-y-3">
                     <?php if (in_array($access, ['token_required', 'invalid_token'], true)): ?>
-                        <a href="<?= url('/admin/app-store/settings') ?>" class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 font-semibold text-white transition hover:bg-slate-800">
+                        <a href="<?= url('/admin/app-store/settings?return_to=' . rawurlencode($returnTo)) ?>" class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 font-semibold text-white transition hover:bg-slate-800">
                             <i class="fas fa-link"></i>
                             <?= $access === 'invalid_token' ? '重新绑定账户' : '配置 API Token' ?>
+                        </a>
+                    <?php elseif ($access === 'check_failed'): ?>
+                        <a href="<?= url($returnTo) ?>" class="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 font-semibold text-slate-700 transition hover:bg-slate-50">
+                            <i class="fas fa-rotate"></i>
+                            重新检查授权
                         </a>
                     <?php elseif ($access === 'purchase'): ?>
                         <form action="<?= url('/admin/app-store/themes/purchase') ?>" method="post" class="space-y-3">
@@ -326,11 +323,11 @@ $lastUpdated = format_date((string)($theme['last_updated'] ?? ''), 'Y-m-d');
                             <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
                             <select name="payment_method" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100">
                                 <option value="alipay">支付宝</option>
-                                <option value="wechat">微信支付</option>
+                                <option value="wechat">微信支付（扫码付款）</option>
                             </select>
                             <button type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-3 font-semibold text-white transition hover:bg-amber-600">
                                 <i class="fas fa-credit-card"></i>
-                                购买授权
+                                立即购买授权 · <?= h($priceText) ?>
                             </button>
                         </form>
                     <?php elseif ($access === 'download'): ?>

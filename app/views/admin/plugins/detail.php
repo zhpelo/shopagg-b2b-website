@@ -10,7 +10,11 @@ $image = (string)($plugin['cover_image'] ?? $plugin['banner_image'] ?? $plugin['
 $isFree = !empty($plugin['is_free']) || (float)($plugin['price'] ?? 0) <= 0;
 $formattedPrice = trim((string)($plugin['price_formatted'] ?? ''));
 $priceText = $isFree ? '免费' : ($formattedPrice !== '' ? $formattedPrice : '¥' . number_format((float)($plugin['price'] ?? 0), 2));
-$canDownload = array_key_exists('can_download', $plugin) ? !empty($plugin['can_download']) : ($isFree || !empty($plugin['has_license']));
+$pluginAccess = is_array($pluginAccess ?? null) ? $pluginAccess : ['status' => ($isFree ? 'download' : (!empty($hasToken) ? 'purchase' : 'token_required')), 'bound_domain' => ''];
+$access = (string)($pluginAccess['status'] ?? 'token_required');
+$boundDomain = (string)($pluginAccess['bound_domain'] ?? '');
+$siteDomain = (string)($siteDomain ?? base_url());
+$licenseSite = $isFree ? '无需授权' : ($boundDomain !== '' ? $boundDomain : (in_array($access, ['purchase', 'download'], true) ? '未绑定' : '未验证'));
 $installedPlugin = is_array($installedPlugin ?? null) ? $installedPlugin : null;
 $installedVersion = (string)($installedPlugin['installed_version'] ?? '');
 $details = trim((string)($plugin['details'] ?? $sections['description'] ?? $description));
@@ -18,11 +22,27 @@ $details = preg_replace('~<\s*br\s*/?\s*>|</\s*(?:p|div|li|h[1-6])\s*>~i', "\n",
 $details = trim(html_entity_decode(strip_tags($details), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
 $installation = trim((string)($sections['installation'] ?? ''));
 $changelog = trim((string)($sections['changelog'] ?? ''));
+$returnTo = '/admin/app-store/plugins/' . $resourceId;
 ?>
 <div class="space-y-6">
-    <?php if (isset($_GET['error'])): ?>
-        <div class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"><?= h($_GET['error']) ?></div>
+    <?php if (isset($_GET['success'])): ?>
+        <div class="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+            <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-emerald-100 text-emerald-600"><i class="fas fa-check"></i></span>
+            <span><?= h($_GET['success']) ?></span>
+        </div>
     <?php endif; ?>
+    <?php if (isset($_GET['error'])): ?>
+        <div class="flex items-center gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-rose-100 text-rose-600"><i class="fas fa-triangle-exclamation"></i></span>
+            <span><?= h($_GET['error']) ?></span>
+        </div>
+    <?php endif; ?>
+
+    <?php
+    if (!empty($wechatPay)) {
+        require APP_ROOT . '/app/views/admin/app-store/partials/wechat-pay-banner.php';
+    }
+    ?>
 
     <div class="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <div class="grid lg:grid-cols-2">
@@ -47,13 +67,59 @@ $changelog = trim((string)($sections['changelog'] ?? ''));
                 <p class="mt-2 text-sm text-slate-500"><?= $version !== '' ? '最新版本 v' . h($version) . ' · ' : '' ?><?= h($vendor) ?></p>
                 <p class="mt-6 text-base leading-7 text-slate-600"><?= h($description !== '' ? $description : '暂无插件简介') ?></p>
 
-                <div class="mt-8 grid grid-cols-2 gap-3 text-sm">
-                    <div class="rounded-lg bg-slate-50 px-4 py-3"><p class="text-slate-400">安装量</p><p class="mt-1 font-semibold text-slate-800"><?= number_format(max(0, (int)($plugin['installs_count'] ?? 0))) ?></p></div>
-                    <div class="rounded-lg bg-slate-50 px-4 py-3"><p class="text-slate-400">本地状态</p><p class="mt-1 font-semibold text-slate-800"><?= $installedPlugin === null ? '未安装' : (!empty($needsUpdate) ? '可更新' : '已安装' . ($installedVersion !== '' ? ' · v' . h($installedVersion) : '')) ?></p></div>
+                <div class="mt-6 grid grid-cols-3 gap-3 text-sm">
+                    <div class="rounded-lg bg-slate-50 px-4 py-3"><p class="text-xs text-slate-400">安装量</p><p class="mt-1 font-semibold text-slate-800"><?= number_format(max(0, (int)($plugin['installs_count'] ?? 0))) ?></p></div>
+                    <div class="rounded-lg bg-slate-50 px-4 py-3"><p class="text-xs text-slate-400">本地状态</p><p class="mt-1 font-semibold text-slate-800"><?= $installedPlugin === null ? '未安装' : (!empty($needsUpdate) ? '可更新' : '已安装' . ($installedVersion !== '' ? ' · v' . h($installedVersion) : '')) ?></p></div>
+                    <div class="rounded-lg bg-slate-50 px-4 py-3"><p class="text-xs text-slate-400">授权站点</p><p class="mt-1 truncate font-semibold text-slate-800"><?= h($licenseSite) ?></p></div>
                 </div>
 
-                <div class="mt-auto pt-8">
-                    <?php if ($canDownload && ($installedPlugin === null || !empty($needsUpdate))): ?>
+                <div class="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
+                    <?php if ($access === 'token_required'): ?>
+                        <p class="font-semibold text-amber-700">当前站点还未绑定 API Token。</p>
+                        <p class="mt-1">请先连接 SHOPAGG 账户，绑定成功后将自动返回本页继续购买或安装。</p>
+                    <?php elseif ($access === 'invalid_token'): ?>
+                        <p class="font-semibold text-amber-700">当前 API Token 无效或已失效。</p>
+                        <p class="mt-1">请重新生成并绑定拥有该插件授权的 SHOPAGG 账户 Token。</p>
+                    <?php elseif ($access === 'domain_mismatch'): ?>
+                        <p class="font-semibold text-amber-700">插件授权已绑定到其他站点。</p>
+                        <p class="mt-1">已绑定 <?= h($boundDomain) ?>，当前站点为 <?= h($siteDomain) ?>。</p>
+                    <?php elseif ($access === 'check_failed'): ?>
+                        <p class="font-semibold text-amber-700">暂时无法验证插件授权。</p>
+                        <p class="mt-1">请点击下方按钮重试或稍后再试。</p>
+                    <?php elseif ($access === 'purchase'): ?>
+                        <p class="font-semibold text-amber-700">此插件需要购买授权。</p>
+                        <p class="mt-1">授权会按当前站点域名绑定：<?= h($siteDomain) ?></p>
+                    <?php elseif ($installedPlugin !== null): ?>
+                        <p class="font-semibold text-emerald-700"><?= !empty($needsUpdate) ? '当前插件有新版本可更新。' : '此插件已经安装到本地。' ?></p>
+                    <?php else: ?>
+                        <p class="font-semibold text-emerald-700">当前账户可以下载此插件。</p>
+                        <p class="mt-1">点击下载安装后，系统会自动校验签名并安装到插件目录。</p>
+                    <?php endif; ?>
+                </div>
+
+                <div class="mt-auto space-y-3 pt-6">
+                    <?php if (in_array($access, ['token_required', 'invalid_token'], true)): ?>
+                        <a class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 px-5 py-3 font-semibold text-white hover:bg-slate-800" href="<?= url('/admin/app-store/settings?return_to=' . rawurlencode($returnTo)) ?>">
+                            <i class="fas fa-link" aria-hidden="true"></i><?= $access === 'invalid_token' ? '重新绑定账户' : '配置 API Token' ?>
+                        </a>
+                    <?php elseif ($access === 'check_failed'): ?>
+                        <a class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-5 py-3 font-semibold text-slate-700 hover:bg-slate-50" href="<?= url($returnTo) ?>">
+                            <i class="fas fa-rotate" aria-hidden="true"></i>重新检查授权
+                        </a>
+                    <?php elseif ($access === 'purchase'): ?>
+                        <form action="<?= url('/admin/app-store/plugins/purchase') ?>" method="post" class="space-y-3">
+                            <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                            <input type="hidden" name="resource_id" value="<?= $resourceId ?>">
+                            <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
+                            <select name="payment_method" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100">
+                                <option value="alipay">支付宝</option>
+                                <option value="wechat">微信支付（扫码付款）</option>
+                            </select>
+                            <button class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-amber-500 px-5 py-3 font-semibold text-white hover:bg-amber-600" type="submit">
+                                <i class="fas fa-credit-card" aria-hidden="true"></i>立即购买授权 · <?= h($priceText) ?>
+                            </button>
+                        </form>
+                    <?php elseif ($access === 'download' && ($installedPlugin === null || !empty($needsUpdate))): ?>
                         <form action="<?= url('/admin/app-store/plugins/install') ?>" method="post">
                             <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
                             <input type="hidden" name="resource_id" value="<?= $resourceId ?>">
@@ -62,10 +128,8 @@ $changelog = trim((string)($sections['changelog'] ?? ''));
                         </form>
                     <?php elseif ($installedPlugin !== null): ?>
                         <a class="inline-flex w-full items-center justify-center rounded-lg bg-indigo-600 px-5 py-3 font-semibold text-white hover:bg-indigo-700" href="<?= url('/admin/app-store/plugins') ?>">管理已安装插件</a>
-                    <?php else: ?>
-                        <p class="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">此插件需要购买或授权后才能安装。<?php if (!$hasToken): ?><a class="font-semibold underline" href="<?= url('/admin/app-store/settings') ?>">配置 App Store 账户</a><?php endif; ?></p>
                     <?php endif; ?>
-                    <?php if ($installedPlugin !== null && !empty($needsUpdate)): ?><a class="mt-3 block text-center text-sm font-semibold text-slate-500 hover:text-slate-800" href="<?= url('/admin/app-store/plugins') ?>">管理已安装插件</a><?php endif; ?>
+                    <?php if ($installedPlugin !== null && !empty($needsUpdate)): ?><a class="block text-center text-sm font-semibold text-slate-500 hover:text-slate-800" href="<?= url('/admin/app-store/plugins') ?>">管理已安装插件</a><?php endif; ?>
                 </div>
             </div>
         </div>

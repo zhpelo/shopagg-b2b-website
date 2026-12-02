@@ -4,6 +4,7 @@ $hasToken = !empty($appStore['has_token']);
 $maskedToken = (string)($appStore['masked_token'] ?? '');
 $siteDomain = (string)($appStore['site_domain'] ?? base_url());
 $tokenUrl = (string)($appStore['token_url'] ?? 'https://www.shopagg.com/dashboard/api-tokens');
+$returnTo = (string)($appStore['return_to'] ?? '');
 ?>
 <div class="space-y-6">
     <header class="rounded-xl border border-slate-200 bg-white px-5 py-5">
@@ -13,8 +14,8 @@ $tokenUrl = (string)($appStore['token_url'] ?? 'https://www.shopagg.com/dashboar
                 <h1 class="mt-1 text-2xl font-bold text-slate-900">账户与 API Token</h1>
                 <p class="mt-1 text-sm text-slate-500">连接 SHOPAGG 账户，用于购买、下载和更新需要授权的应用与主题。</p>
             </div>
-            <a class="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50" href="<?= url('/admin/app-store') ?>">
-                <i class="fas fa-arrow-left text-slate-400" aria-hidden="true"></i>返回应用商店
+            <a class="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50" href="<?= url($returnTo !== '' ? $returnTo : '/admin/app-store') ?>">
+                <i class="fas fa-arrow-left text-slate-400" aria-hidden="true"></i><?= $returnTo !== '' ? '返回刚才的详情页' : '返回应用商店' ?>
             </a>
         </div>
     </header>
@@ -97,11 +98,14 @@ $tokenUrl = (string)($appStore['token_url'] ?? 'https://www.shopagg.com/dashboar
 
                 <form class="mt-6 space-y-4" action="<?= url('/admin/app-store/settings') ?>" method="post">
                     <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                    <?php if ($returnTo !== ''): ?>
+                        <input type="hidden" name="return_to" value="<?= h($returnTo) ?>">
+                    <?php endif; ?>
                     <label class="block">
                         <span class="text-sm font-semibold text-slate-700">App Store API Token</span>
                         <input class="mt-2 w-full rounded-lg border border-slate-200 px-3 py-3 font-mono text-sm outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100" type="password" name="api_token" placeholder="粘贴完整 Token" autocomplete="off" spellcheck="false" required>
                     </label>
-                    <p class="text-xs leading-5 text-slate-500">粘贴时请确保 Token 前后没有空格。更换 Token 不会删除已安装的应用或主题。</p>
+                    <p class="text-xs leading-5 text-slate-500"><?= $returnTo !== '' ? '验证通过后将自动返回刚才的详情页继续购买或安装。' : '粘贴时请确保 Token 前后没有空格。更换 Token 不会删除已安装的应用或主题。' ?></p>
                     <button class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-3 text-sm font-semibold text-white hover:bg-indigo-700" type="submit"><i class="fas fa-circle-check" aria-hidden="true"></i>验证并保存 Token</button>
                 </form>
 

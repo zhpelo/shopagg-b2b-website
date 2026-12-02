@@ -13,6 +13,7 @@ use App\Plugins\PluginRuntime;
 use App\Models\Setting;
 use App\Services\AppStoreCatalog;
 use App\Services\AppStoreClient;
+use App\Services\AppStorePurchaseService;
 use SQLite3;
 
 final class PluginAdminController extends Controller {
@@ -110,13 +111,42 @@ final class PluginAdminController extends Controller {
         $plugin = $response['resource'];
         $slug = AppStoreCatalog::resourceSlug($plugin, 'b2b_plugin');
         $localVersion = AppStoreCatalog::installedPluginVersion($slug);
+        $siteDomain = base_url();
+        $pluginAccess = AppStorePurchaseService::resolveAccess($client, $resourceId, $plugin, $siteDomain);
 
         $this->renderAdmin('插件详情 - ' . (string)($plugin['name'] ?? 'App Store 插件'), 'admin/plugins/detail', [
             'plugin' => $plugin,
             'installedPlugin' => $localVersion === null ? null : ['installed_version' => $localVersion],
             'needsUpdate' => AppStoreCatalog::updateVersion((string)($plugin['version'] ?? ''), $localVersion ?? '') !== null,
             'hasToken' => $client->hasToken(),
+            'pluginAccess' => $pluginAccess,
+            'siteDomain' => $siteDomain,
+            'maskedToken' => $client->maskedToken(),
+            'wechatPay' => AppStorePurchaseService::wechatPayState($resourceId, 'plugin'),
         ]);
+    }
+
+    public function purchaseMarket(): void {
+        csrf_check();
+        $resourceId = (int)($_POST['resource_id'] ?? 0);
+        $fallbackReturn = $resourceId > 0 ? '/admin/app-store/plugins/' . $resourceId : '/admin/app-store?type=plugin';
+        $returnTo = AppStorePurchaseService::safeReturnPath((string)($_POST['return_to'] ?? ''), $fallbackReturn);
+        $paymentMethod = (string)($_POST['payment_method'] ?? 'alipay');
+
+        if ($resourceId <= 0) {
+            $this->redirect(AppStorePurchaseService::pathWithMessage($returnTo, 'error', '请选择要购买的 App Store 插件'));
+        }
+
+        $client = $this->makeAppStoreClient(new Setting());
+        try {
+            $result = AppStorePurchaseService::initiatePurchase($client, $resourceId, $paymentMethod, 'plugin', 'B2B 网站插件');
+            if ($result['mode'] === 'alipay') {
+                AppStorePurchaseService::renderAlipayForm((string)$result['form_html'], $returnTo, '插件');
+            }
+            $this->redirect(AppStorePurchaseService::pathWithMessage($returnTo, 'success', $result['message']));
+        } catch (\RuntimeException $e) {
+            $this->redirect(AppStorePurchaseService::pathWithMessage($returnTo, 'error', $e->getMessage()));
+        }
     }
 
     public function installMarket(): void {

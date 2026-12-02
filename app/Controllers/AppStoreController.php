@@ -9,6 +9,7 @@ use App\Core\ThemeMetadata;
 use App\Models\Setting;
 use App\Services\AppStoreCatalog;
 use App\Services\AppStoreClient;
+use App\Services\AppStorePurchaseService;
 
 final class AppStoreController extends Controller {
     private const PAGE_SIZE = 12;
@@ -78,6 +79,33 @@ final class AppStoreController extends Controller {
                 ($pluginResponse['ok'] ?? false) ? '' : '插件：' . ($pluginResponse['message'] ?? '暂时无法连接应用商店'),
             ])),
         ]);
+    }
+
+    public function checkLicense(): void {
+        header('Content-Type: application/json; charset=utf-8');
+        $resourceId = (int)($_GET['resource_id'] ?? 0);
+        if ($resourceId <= 0) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'status' => 'invalid_resource', 'message' => '无效的资源 ID'], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+
+        $settings = new Setting();
+        $client = new AppStoreClient('https://www.shopagg.com/api/shopagg-app-store', $settings->get('app_store_api_token', ''));
+        $access = AppStorePurchaseService::resolveAccess($client, $resourceId, ['license_required' => true], base_url());
+        echo json_encode([
+            'ok' => true,
+            'status' => $access['status'],
+            'bound_domain' => $access['bound_domain'] ?? '',
+        ], JSON_UNESCAPED_UNICODE);
+    }
+
+    public function dismissWechatPay(): void {
+        csrf_check();
+        $resourceId = (int)($_POST['resource_id'] ?? 0);
+        AppStorePurchaseService::clearWechatPayState($resourceId > 0 ? $resourceId : null);
+        $returnTo = AppStorePurchaseService::safeReturnPath((string)($_POST['return_to'] ?? ''), '/admin/app-store');
+        $this->redirect($returnTo);
     }
 
     public function legacyPlugins(): void { $this->redirectWithQuery('/admin/app-store/plugins'); }
