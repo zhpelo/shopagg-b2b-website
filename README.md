@@ -58,17 +58,17 @@
 
 ### 前台
 
-<img alt="SHOPAGG CMS 前台页面" src="https://github.com/user-attachments/assets/2f9f289a-3ccf-48b5-a959-aaa3699cc9ce">
+<img alt="SHOPAGG CMS 前台页面" src="docs/screenshots/frontend.png">
 
 ### 后台
 
 | 仪表盘 | 产品与多规格管理 |
 |:---:|:---:|
-| <img alt="SHOPAGG CMS 仪表盘" src="https://github.com/user-attachments/assets/b6400b0b-f345-4321-9c90-5925c1e6b790"> | <img alt="SHOPAGG CMS 产品管理" src="https://github.com/user-attachments/assets/86918ca6-dd59-4fde-bacf-eef4dc668460"> |
+| <img alt="SHOPAGG CMS 仪表盘" src="docs/screenshots/dashboard.png"> | <img alt="SHOPAGG CMS 产品管理" src="docs/screenshots/products.png"> |
 
 | 媒体库 | 系统与扩展设置 |
 |:---:|:---:|
-| <img alt="SHOPAGG CMS 媒体库" src="https://github.com/user-attachments/assets/18a252ad-de48-4a3f-8fee-5833cc668460"> | <img alt="SHOPAGG CMS 系统设置" src="https://github.com/user-attachments/assets/21f24c46-7716-47df-bdeb-0cf2228ba5fd"> |
+| <img alt="SHOPAGG CMS 媒体库" src="docs/screenshots/media.png"> | <img alt="SHOPAGG CMS 系统设置" src="docs/screenshots/settings.png"> |
 
 ---
 

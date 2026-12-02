@@ -58,17 +58,17 @@ Explore the live storefront at **[demo.shopagg.org](https://demo.shopagg.org/)**
 
 ### Storefront
 
-<img alt="SHOPAGG CMS frontend" src="https://github.com/user-attachments/assets/2f9f289a-3ccf-48b5-a959-aaa3699cc9ce">
+<img alt="SHOPAGG CMS frontend" src="docs/screenshots/frontend.png">
 
 ### Admin Panel
 
 | Dashboard | Product & SKU Management |
 |:---:|:---:|
-| <img alt="SHOPAGG CMS dashboard" src="https://github.com/user-attachments/assets/b6400b0b-f345-4321-9c90-5925c1e6b790"> | <img alt="SHOPAGG CMS product management" src="https://github.com/user-attachments/assets/86918ca6-dd59-4fde-bacf-eef4dc668460"> |
+| <img alt="SHOPAGG CMS dashboard" src="docs/screenshots/dashboard.png"> | <img alt="SHOPAGG CMS product management" src="docs/screenshots/products.png"> |
 
 | Media Library | Settings & Extensions |
 |:---:|:---:|
-| <img alt="SHOPAGG CMS media library" src="https://github.com/user-attachments/assets/18a252ad-de48-4a3f-8fee-5833cc668460"> | <img alt="SHOPAGG CMS settings" src="https://github.com/user-attachments/assets/21f24c46-7716-47df-bdeb-0cf2228ba5fd"> |
+| <img alt="SHOPAGG CMS media library" src="docs/screenshots/media.png"> | <img alt="SHOPAGG CMS settings" src="docs/screenshots/settings.png"> |
 
 ---
 
