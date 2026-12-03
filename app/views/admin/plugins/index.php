@@ -21,6 +21,24 @@
         </div>
     </header>
 
+    <?php if (\App\Plugins\PluginRuntime::instance()->isSafeMode()):
+        $safeReason = \App\Plugins\PluginRuntime::instance()->safeModeReason();
+        $safeHint = match ($safeReason) {
+            'file' => '检测到 storage/PLUGINS_SAFE_MODE 文件，所有插件已被全局隔离。排查并停用故障插件后，删除该文件即可恢复正常模式。',
+            'env' => '环境变量 SHOPAGG_PLUGINS_SAFE_MODE=1 已开启，所有插件已被全局隔离。',
+            default => '当前页面正以管理员安全模式运行，已跳过加载所有第三方插件。你可以在此安全停用或移除异常插件。',
+        };
+    ?>
+        <div role="alert" class="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+                <p class="font-bold"><i class="fas fa-shield-halved mr-2" aria-hidden="true"></i>插件安全模式已启用</p>
+                <p class="mt-1 text-amber-800"><?= h($safeHint) ?></p>
+            </div>
+            <?php if ($safeReason === 'admin_query'): ?>
+                <a class="shrink-0 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100" href="<?= url('/admin/app-store/plugins') ?>">退出安全模式</a>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
     <?php if ($success): ?><div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700"><?= h($success) ?></div><?php endif; ?>
     <?php if ($error): ?><div class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"><?= h($error) ?></div><?php endif; ?>
     <?php if ($updateNotice !== ''): ?>

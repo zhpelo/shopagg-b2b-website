@@ -71,17 +71,17 @@ final class PluginRegistry {
         $stmt->execute();
     }
 
-    public function recordFailure(string $pluginId, \Throwable $error): int {
+    public function recordFailure(string $pluginId, \Throwable $error, bool $immediateDisable = false): int {
         $message = get_class($error) . ': ' . $error->getMessage();
         $stmt = $this->prepare('UPDATE plugins SET failure_count=failure_count+1,last_error=:error,updated_at=:now WHERE plugin_id=:id');
         $stmt->bindValue(':error', substr($message, 0, 4000), SQLITE3_TEXT);
         $stmt->bindValue(':now', gmdate('c'), SQLITE3_TEXT);
         $stmt->bindValue(':id', $pluginId, SQLITE3_TEXT);
         $stmt->execute();
-        $this->log($pluginId, 'error', $message, ['file' => $error->getFile(), 'line' => $error->getLine()]);
+        $this->log($pluginId, $immediateDisable ? 'critical' : 'error', $message, ['file' => $error->getFile(), 'line' => $error->getLine()]);
         $row = $this->find($pluginId);
         $count = (int)($row['failure_count'] ?? 0);
-        if ($count >= 3) {
+        if ($immediateDisable || $count >= 3) {
             $stmt = $this->prepare("UPDATE plugins SET status='error',active_version=NULL WHERE plugin_id=:id");
             $stmt->bindValue(':id', $pluginId, SQLITE3_TEXT);
             $stmt->execute();

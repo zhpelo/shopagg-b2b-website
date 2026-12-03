@@ -9,6 +9,8 @@ use App\Plugins\Http\Response;
 use App\Plugins\Support\Handler;
 
 final class PluginRuntime {
+    private const OOM_RESERVE_BYTES = 262144; // 256 KB reserve released on fatal/OOM shutdown
+
     private static ?self $instance = null;
     private array $cache;
     private PluginRegistry $registry;
@@ -17,28 +19,40 @@ final class PluginRuntime {
     private SlotRenderer $slots;
     private ServiceRegistry $services;
     private array $contexts = [];
+    private array $loadedVendors = [];
     private ?Router $router = null;
+    private bool $safeMode = false;
+    private string $safeModeReason = '';
     private static bool $schedulerRegistered = false;
-    private static ?string $activePlugin = null;
+    /** @var list<string> */
+    private static array $invocationStack = [];
+    private static ?string $memoryReserve = null;
 
     private function __construct() {
         $this->registry = new PluginRegistry();
         $this->consumeFatalMarkers();
+        $this->safeModeReason = self::detectSafeModeReason();
+        $this->safeMode = $this->safeModeReason !== '';
         $cacheStore = new PluginCache();
-        $this->cache = $cacheStore->load();
-        $autoload = $this->cache['autoload'];
-        spl_autoload_register(static function (string $class) use ($autoload): void {
-            foreach ($autoload as $prefix => $directory) {
-                if (!str_starts_with($class, $prefix)) continue;
-                $file = rtrim($directory, '/') . '/' . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
-                if (is_file($file)) require $file;
-                return;
-            }
-        }, true, true);
-        foreach ($this->cache['plugins'] as $plugin) {
-            $vendor = $plugin['base'] . '/vendor/autoload.php';
-            if (is_file($vendor)) require_once $vendor;
+        $this->cache = $this->safeMode ? PluginCache::empty() : $cacheStore->load();
+
+        if (!$this->safeMode && !empty($this->cache['autoload'])) {
+            $autoload = $this->cache['autoload'];
+            spl_autoload_register(static function (string $class) use ($autoload): void {
+                foreach ($autoload as $prefix => $directory) {
+                    if (!str_starts_with($class, $prefix)) continue;
+                    $file = rtrim($directory, '/') . '/' . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
+                    if (is_file($file)) require $file;
+                    return;
+                }
+            }, true, true);
         }
+
+        // Allocate OOM reserve only when plugins are actually enabled (zero overhead on plugin-free sites).
+        if (!$this->safeMode && !empty($this->cache['plugins'])) {
+            self::$memoryReserve = str_repeat('x', self::OOM_RESERVE_BYTES);
+        }
+
         $this->events = new EventDispatcher($this->cache['events'], $this->registry);
         $this->filters = new FilterDispatcher($this->cache['filters'], $this->registry);
         $this->slots = new SlotRenderer($this->cache['slots'], $this->registry);
@@ -48,14 +62,17 @@ final class PluginRuntime {
             register_shutdown_function(static function (): void {
                 $last = error_get_last();
                 if ($last && in_array($last['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) {
-                    if (self::$activePlugin !== null) {
+                    // Release OOM reserve first so writing the fatal marker succeeds even after memory exhaustion.
+                    self::$memoryReserve = null;
+                    $pluginId = self::currentPlugin();
+                    if ($pluginId !== null) {
                         $directory = APP_ROOT . '/storage/plugin-failures';
                         if (!is_dir($directory)) @mkdir($directory, 0755, true);
-                        @file_put_contents($directory . '/' . self::$activePlugin . '.json', json_encode($last, JSON_UNESCAPED_UNICODE), LOCK_EX);
+                        @file_put_contents($directory . '/' . $pluginId . '.json', json_encode($last, JSON_UNESCAPED_UNICODE), LOCK_EX);
                     }
                     return;
                 }
-                if (PluginOperationLock::changed() || random_int(1, 100) !== 1) return;
+                if (self::$instance?->isSafeMode() || PluginOperationLock::changed() || random_int(1, 100) !== 1) return;
                 if (function_exists('fastcgi_finish_request')) @fastcgi_finish_request();
                 try { (new \App\Plugins\Jobs\JobRunner())->runDue(1); } catch (\Throwable $e) { error_log('[Plugin Scheduler] ' . $e->getMessage()); }
             });
@@ -64,9 +81,24 @@ final class PluginRuntime {
 
     public static function boot(): self { return self::$instance ??= new self(); }
     public static function instance(): self { return self::boot(); }
-    public static function reset(): void { self::$instance = null; }
-    public static function beginInvocation(string $pluginId): void { self::$activePlugin = $pluginId; }
-    public static function endInvocation(): void { self::$activePlugin = null; }
+    public static function reset(): void {
+        self::$instance = null;
+        self::$invocationStack = [];
+        self::$memoryReserve = null;
+    }
+    public static function beginInvocation(string $pluginId): void {
+        self::$invocationStack[] = $pluginId;
+        self::$instance?->ensurePluginVendorLoaded($pluginId);
+    }
+    public static function endInvocation(): void {
+        array_pop(self::$invocationStack);
+    }
+    public static function currentPlugin(): ?string {
+        if (self::$invocationStack === []) return null;
+        return self::$invocationStack[count(self::$invocationStack) - 1];
+    }
+    public function isSafeMode(): bool { return $this->safeMode; }
+    public function safeModeReason(): string { return $this->safeModeReason; }
     public function registry(): PluginRegistry { return $this->registry; }
     public function cache(): array { return $this->cache; }
     public function events(): EventDispatcher { return $this->events; }
@@ -200,6 +232,39 @@ final class PluginRuntime {
         self::reset();
     }
 
+    private function ensurePluginVendorLoaded(string $pluginId): void {
+        if (isset($this->loadedVendors[$pluginId])) return;
+        $this->loadedVendors[$pluginId] = true;
+        $plugin = $this->cache['plugins'][$pluginId] ?? null;
+        if (!is_array($plugin)) return;
+        $vendor = rtrim((string)($plugin['base'] ?? ''), '/') . '/vendor/autoload.php';
+        if ($vendor !== '/vendor/autoload.php' && is_file($vendor)) {
+            require_once $vendor;
+        }
+    }
+
+    private static function detectSafeModeReason(): string {
+        if (is_file(APP_ROOT . '/storage/PLUGINS_SAFE_MODE')) {
+            return 'file';
+        }
+        if (getenv('SHOPAGG_PLUGINS_SAFE_MODE') === '1') {
+            return 'env';
+        }
+        if (($_GET['safe_mode'] ?? '') === '1' && ($_SESSION['admin_role'] ?? '') === 'admin') {
+            $requestPath = \App\Core\AuthManager::normalizePath(
+                (string)(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/')
+            );
+            if (
+                str_starts_with($requestPath, '/admin/app-store/plugins')
+                || str_starts_with($requestPath, '/admin/plugins')
+                || $requestPath === '/admin/login'
+            ) {
+                return 'admin_query';
+            }
+        }
+        return '';
+    }
+
     private function consumeFatalMarkers(): void {
         $directory = APP_ROOT . '/storage/plugin-failures';
         if (!is_dir($directory)) return;
@@ -208,7 +273,11 @@ final class PluginRuntime {
             $data = json_decode((string)file_get_contents($file), true) ?: [];
             @unlink($file);
             if ($this->registry->find($pluginId)) {
-                $this->registry->recordFailure($pluginId, new \RuntimeException('Fatal plugin error: ' . ($data['message'] ?? 'unknown')));
+                $this->registry->recordFailure(
+                    $pluginId,
+                    new \RuntimeException('Fatal plugin error: ' . ($data['message'] ?? 'unknown')),
+                    true
+                );
             }
         }
     }
