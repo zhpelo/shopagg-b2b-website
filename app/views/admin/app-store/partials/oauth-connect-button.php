@@ -42,10 +42,10 @@ $redirectUrl = url('/admin/app-store/oauth/start?mode=redirect&return_to=' . raw
         const features = 'width=' + width + ',height=' + height + ',left=' + left + ',top=' + top + ',resizable=yes,scrollbars=yes';
 
         const popup = window.open(popupUrl, 'shopagg_app_store_oauth', features);
-        if (!popup || popup.closed || typeof popup.closed === 'undefined') {
+        if (!popup) {
             window.location.href = redirectUrl;
         } else {
-            popup.focus();
+            try { popup.focus(); } catch (e) {}
         }
     });
 

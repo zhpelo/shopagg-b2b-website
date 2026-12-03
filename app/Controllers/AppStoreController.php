@@ -106,13 +106,16 @@ final class AppStoreController extends Controller {
     }
 
     public function oauthCallback(): void {
-        $peek = AppStoreOAuthService::peekModeAndReturnTo();
+        $returnedState = trim((string)($_GET['state'] ?? ''));
+        $peek = AppStoreOAuthService::peekModeAndReturnTo($returnedState);
         $mode = $peek['mode'];
         $returnTo = $peek['return_to'];
 
         $error = trim((string)($_GET['error'] ?? ''));
         if ($error !== '') {
-            unset($_SESSION['app_store_oauth']);
+            if ($returnedState !== '' && isset($_SESSION['app_store_oauth'][$returnedState])) {
+                unset($_SESSION['app_store_oauth'][$returnedState]);
+            }
             $message = $error === 'access_denied' ? '您已取消 SHOPAGG 账户授权。' : ('授权失败：' . $error);
             $this->finishOAuthResponse($mode, false, $message, $returnTo);
             return;

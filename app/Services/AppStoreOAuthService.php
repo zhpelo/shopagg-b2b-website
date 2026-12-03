@@ -25,14 +25,27 @@ final class AppStoreOAuthService {
         $codeVerifier = self::base64UrlEncode(random_bytes(48));
         $codeChallenge = self::codeChallenge($codeVerifier);
 
-        $_SESSION[self::SESSION_KEY] = [
+        $existing = $_SESSION[self::SESSION_KEY] ?? [];
+        if (!is_array($existing) || isset($existing['state'])) {
+            $existing = [];
+        }
+        $now = time();
+        $existing = array_filter(
+            $existing,
+            static fn($item): bool => is_array($item) && ($now - (int)($item['created_at'] ?? 0)) <= self::STATE_TTL_SECONDS
+        );
+        if (count($existing) >= 5) {
+            $existing = array_slice($existing, -4, null, true);
+        }
+        $existing[$state] = [
             'state' => $state,
             'code_verifier' => $codeVerifier,
             'callback_url' => $callbackUrl,
             'mode' => $normalizedMode,
             'return_to' => $safeReturnTo,
-            'created_at' => time(),
+            'created_at' => $now,
         ];
+        $_SESSION[self::SESSION_KEY] = $existing;
 
         $query = http_build_query([
             'callback_url' => $callbackUrl,
@@ -52,11 +65,26 @@ final class AppStoreOAuthService {
      * @return array{state: string, code_verifier: string, callback_url: string, mode: string, return_to: string, created_at: int}
      */
     public static function consumePendingState(string $returnedState): array {
-        $pending = $_SESSION[self::SESSION_KEY] ?? null;
-        unset($_SESSION[self::SESSION_KEY]);
+        $store = $_SESSION[self::SESSION_KEY] ?? null;
+        if (!is_array($store)) {
+            throw new \RuntimeException('授权会话不存在或已过期，请重新点击一键授权。');
+        }
+
+        // Backward-compatible lookup if a single-entry session exists
+        if (isset($store['state'])) {
+            $store = [(string)$store['state'] => $store];
+        }
+
+        $pending = ($returnedState !== '' && isset($store[$returnedState]) && is_array($store[$returnedState]))
+            ? $store[$returnedState]
+            : null;
+        if ($returnedState !== '' && isset($store[$returnedState])) {
+            unset($store[$returnedState]);
+            $_SESSION[self::SESSION_KEY] = $store;
+        }
 
         if (!is_array($pending)) {
-            throw new \RuntimeException('授权会话不存在或已过期，请重新点击一键授权。');
+            throw new \RuntimeException('授权状态校验失败（state 不匹配或已使用），请重新点击一键授权。');
         }
 
         $createdAt = (int)($pending['created_at'] ?? 0);
@@ -65,7 +93,7 @@ final class AppStoreOAuthService {
         }
 
         $expectedState = (string)($pending['state'] ?? '');
-        if ($expectedState === '' || $returnedState === '' || !hash_equals($expectedState, $returnedState)) {
+        if ($expectedState === '' || !hash_equals($expectedState, $returnedState)) {
             throw new \RuntimeException('授权状态校验失败（state 不匹配），请重新发起授权。');
         }
 
@@ -79,8 +107,20 @@ final class AppStoreOAuthService {
         ];
     }
 
-    public static function peekModeAndReturnTo(): array {
-        $pending = $_SESSION[self::SESSION_KEY] ?? null;
+    public static function peekModeAndReturnTo(string $returnedState = ''): array {
+        $store = $_SESSION[self::SESSION_KEY] ?? null;
+        if (!is_array($store)) {
+            return ['mode' => 'redirect', 'return_to' => '/admin/app-store/settings'];
+        }
+        $pending = null;
+        if (isset($store['state'])) {
+            $pending = $store;
+        } elseif ($returnedState !== '' && isset($store[$returnedState]) && is_array($store[$returnedState])) {
+            $pending = $store[$returnedState];
+        } elseif ($store !== []) {
+            $last = end($store);
+            if (is_array($last)) $pending = $last;
+        }
         if (!is_array($pending)) {
             return ['mode' => 'redirect', 'return_to' => '/admin/app-store/settings'];
         }
