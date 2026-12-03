@@ -1,12 +1,33 @@
-# GitHub's automatically generated release archives use git archive. Keep the
-# reproducible admin CSS toolchain in Git while omitting it from production ZIPs.
+# GitHub Release source archives use `git archive`.
+# Exclude development, build toolchain, Docker, docs, and test files so
+# production release packages stay lean and contain runtime files only.
+
+# Git & repository metadata
 /.gitattributes export-ignore
 /.gitignore export-ignore
 /.github export-ignore
+/.editorconfig export-ignore
+
+# Docker & container configuration
+/Dockerfile export-ignore
+/docker-compose.yml export-ignore
+/docker-compose.*.yml export-ignore
+/.dockerignore export-ignore
+
+# Frontend build toolchain & uncompiled CSS sources
 /package.json export-ignore
 /package-lock.json export-ignore
 /tailwind.admin.config.js export-ignore
 /assets/admin/tailwind.input.css export-ignore
 /assets/admin/style.css export-ignore
-/assets/plugins export-ignore
+
+# Documentation, READMEs, tests, and dev tooling
+/docs export-ignore
 /tests export-ignore
+/tools export-ignore
+/README.md export-ignore
+/README.en.md export-ignore
+
+# Runtime-generated or local development plugin directories
+/assets/plugins export-ignore
+/plugin-dev export-ignore
