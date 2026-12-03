@@ -307,9 +307,14 @@ $lastUpdated = format_date((string)($theme['last_updated'] ?? ''), 'Y-m-d');
 
                 <div class="space-y-3">
                     <?php if (in_array($access, ['token_required', 'invalid_token'], true)): ?>
-                        <a href="<?= url('/admin/app-store/settings?return_to=' . rawurlencode($returnTo)) ?>" class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 font-semibold text-white transition hover:bg-slate-800">
-                            <i class="fas fa-link"></i>
-                            <?= $access === 'invalid_token' ? '重新绑定账户' : '配置 API Token' ?>
+                        <?php
+                        $oauthReturnTo = $returnTo;
+                        $oauthButtonLabel = $access === 'invalid_token' ? '重新一键授权 SHOPAGG 账户' : '使用 SHOPAGG 账户一键授权';
+                        $oauthButtonClass = 'inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 font-semibold text-white transition hover:bg-indigo-700';
+                        require APP_ROOT . '/app/views/admin/app-store/partials/oauth-connect-button.php';
+                        ?>
+                        <a href="<?= url('/admin/app-store/settings?return_to=' . rawurlencode($returnTo)) ?>" class="block text-center text-xs font-semibold text-slate-500 transition hover:text-slate-800">
+                            或手动填写 API Token
                         </a>
                     <?php elseif ($access === 'check_failed'): ?>
                         <a href="<?= url($returnTo) ?>" class="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 font-semibold text-slate-700 transition hover:bg-slate-50">

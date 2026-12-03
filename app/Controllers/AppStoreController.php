@@ -9,6 +9,7 @@ use App\Core\ThemeMetadata;
 use App\Models\Setting;
 use App\Services\AppStoreCatalog;
 use App\Services\AppStoreClient;
+use App\Services\AppStoreOAuthService;
 use App\Services\AppStorePurchaseService;
 
 final class AppStoreController extends Controller {
@@ -79,6 +80,101 @@ final class AppStoreController extends Controller {
                 ($pluginResponse['ok'] ?? false) ? '' : '插件：' . ($pluginResponse['message'] ?? '暂时无法连接应用商店'),
             ])),
         ]);
+    }
+
+    public function oauthStart(): void {
+        $settings = new Setting();
+        $mode = (string)($_GET['mode'] ?? 'redirect');
+        $returnTo = (string)($_GET['return_to'] ?? '/admin/app-store/settings');
+        $siteUrl = base_url();
+        $siteName = trim((string)$settings->get('site_name', ''));
+        if ($siteName === '') {
+            $siteName = (string)(parse_url($siteUrl, PHP_URL_HOST) ?: 'SHOPAGG CMS');
+        }
+        $callbackUrl = rtrim($siteUrl, '/') . '/admin/app-store/oauth/callback';
+
+        $authorizeUrl = AppStoreOAuthService::startAuthorization(
+            $mode,
+            $returnTo,
+            $siteName,
+            $siteUrl,
+            $callbackUrl
+        );
+
+        header('Location: ' . $authorizeUrl);
+        exit;
+    }
+
+    public function oauthCallback(): void {
+        $peek = AppStoreOAuthService::peekModeAndReturnTo();
+        $mode = $peek['mode'];
+        $returnTo = $peek['return_to'];
+
+        $error = trim((string)($_GET['error'] ?? ''));
+        if ($error !== '') {
+            unset($_SESSION['app_store_oauth']);
+            $message = $error === 'access_denied' ? '您已取消 SHOPAGG 账户授权。' : ('授权失败：' . $error);
+            $this->finishOAuthResponse($mode, false, $message, $returnTo);
+            return;
+        }
+
+        try {
+            $pending = AppStoreOAuthService::consumePendingState(trim((string)($_GET['state'] ?? '')));
+            $mode = $pending['mode'];
+            $returnTo = $pending['return_to'];
+
+            $code = trim((string)($_GET['code'] ?? ''));
+            if ($code === '') {
+                throw new \RuntimeException('未收到授权码，请重新发起授权。');
+            }
+
+            $client = new AppStoreClient('https://www.shopagg.com/api/shopagg-app-store');
+            $exchange = $client->exchangeOAuthCode($code, $pending['code_verifier'], $pending['callback_url']);
+            if (empty($exchange['ok'])) {
+                throw new \RuntimeException(AppStorePurchaseService::responseMessage($exchange));
+            }
+
+            $payload = is_array($exchange['data'] ?? null) ? $exchange['data'] : [];
+            $token = trim((string)($payload['token'] ?? ''));
+            if ($token === '') {
+                throw new \RuntimeException('SHOPAGG 未返回有效的 API Token。');
+            }
+
+            $settings = new Setting();
+            $settings->set('app_store_api_token', $token);
+            AppStorePurchaseService::clearWechatPayState();
+
+            $account = is_array($payload['account'] ?? null) ? $payload['account'] : [];
+            $label = trim((string)($account['email'] ?? $account['name'] ?? 'SHOPAGG 账户'));
+            $this->finishOAuthResponse($mode, true, '授权成功，当前站点已自动绑定 SHOPAGG 账户：' . $label, $returnTo);
+        } catch (\Throwable $e) {
+            $this->finishOAuthResponse($mode, false, $e->getMessage(), $returnTo);
+        }
+    }
+
+    private function finishOAuthResponse(string $mode, bool $ok, string $message, string $returnTo): void {
+        $targetPath = AppStorePurchaseService::pathWithMessage($returnTo, $ok ? 'success' : 'error', $message);
+        if ($mode !== 'popup') {
+            $this->redirect($targetPath);
+        }
+
+        $targetUrl = url($targetPath);
+        $payloadJson = json_encode([
+            'type' => 'shopagg_oauth_result',
+            'ok' => $ok,
+            'message' => $message,
+            'redirect_url' => $targetUrl,
+        ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+
+        header('Content-Type: text/html; charset=utf-8');
+        echo '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">';
+        echo '<title>' . ($ok ? '授权成功' : '授权未完成') . '</title>';
+        echo '<style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f8fafc;color:#0f172a;margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px}.box{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:28px;max-width:420px;width:100%;text-align:center;box-shadow:0 16px 40px rgba(15,23,42,.08)}.btn{display:inline-block;margin-top:16px;padding:10px 18px;border-radius:10px;background:#4f46e5;color:#fff;text-decoration:none;font-weight:600;font-size:14px}</style>';
+        echo '</head><body><div class="box"><h2>' . ($ok ? '授权成功' : '授权未完成') . '</h2><p>' . h($message) . '</p>';
+        echo '<a class="btn" href="' . h($targetUrl) . '">返回网站后台</a></div>';
+        echo '<script>(function(){var p=' . $payloadJson . ';try{if(window.opener&&!window.opener.closed){window.opener.postMessage(p,window.location.origin);window.close();return;}}catch(e){}window.location.href=p.redirect_url;})();</script>';
+        echo '</body></html>';
+        exit;
     }
 
     public function checkLicense(): void {

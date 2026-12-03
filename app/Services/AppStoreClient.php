@@ -187,6 +187,14 @@ final class AppStoreClient {
         ], true);
     }
 
+    public function exchangeOAuthCode(string $code, string $codeVerifier, string $callbackUrl): array {
+        return $this->request('POST', '/oauth/exchange', [
+            'code' => $code,
+            'code_verifier' => $codeVerifier,
+            'callback_url' => $callbackUrl,
+        ], false);
+    }
+
     public function downloadFile(string $url, string $targetPath, int $maxBytes = 104857600): void {
         $directory = dirname($targetPath);
         if (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) {

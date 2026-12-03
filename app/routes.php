@@ -14,6 +14,8 @@ use App\Controllers\AppStoreController;
 
 function register_routes(Router $router): void {
     $router->add('GET', '/admin/app-store', [AppStoreController::class, 'index']);
+    $router->add('GET', '/admin/app-store/oauth/start', [AppStoreController::class, 'oauthStart']);
+    $router->add('GET', '/admin/app-store/oauth/callback', [AppStoreController::class, 'oauthCallback']);
     $router->add('GET', '/admin/app-store/licenses/check', [AppStoreController::class, 'checkLicense']);
     $router->add('POST', '/admin/app-store/wechat-pay/dismiss', [AppStoreController::class, 'dismissWechatPay']);
     $router->add('GET', '/admin/app-store/settings', [AdminController::class, 'appStoreSettings']);

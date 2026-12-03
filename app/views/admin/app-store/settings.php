@@ -91,9 +91,28 @@ $returnTo = (string)($appStore['return_to'] ?? '');
 
         <aside class="xl:col-span-5">
             <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 xl:sticky xl:top-6">
+                <div class="rounded-xl border border-indigo-100 bg-indigo-50 p-4">
+                    <div class="flex items-center gap-3">
+                        <span class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white"><i class="fas fa-bolt" aria-hidden="true"></i></span>
+                        <div>
+                            <h2 class="font-bold text-slate-900"><?= $hasToken ? '一键重新授权 SHOPAGG 账户' : '一键登录并授权（推荐）' ?></h2>
+                            <p class="mt-0.5 text-xs text-slate-600">弹窗登录 shopagg.com 账号确认授权，自动签发 Token 并返回后台，无需手动复制。</p>
+                        </div>
+                    </div>
+                    <div class="mt-4">
+                        <?php
+                        $oauthReturnTo = $returnTo !== '' ? $returnTo : '/admin/app-store/settings';
+                        $oauthButtonLabel = $hasToken ? '弹窗重新授权 SHOPAGG 账户' : '使用 SHOPAGG 账户一键授权';
+                        $oauthButtonClass = 'inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-3 text-sm font-semibold text-white hover:bg-indigo-700';
+                        require APP_ROOT . '/app/views/admin/app-store/partials/oauth-connect-button.php';
+                        ?>
+                    </div>
+                </div>
+
+                <div class="mt-6 border-t border-slate-100 pt-6">
                 <div class="flex items-center gap-3">
-                    <span class="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600"><i class="fas fa-key" aria-hidden="true"></i></span>
-                    <div><h2 class="font-bold text-slate-900"><?= $hasToken ? '更换 API Token' : '连接 SHOPAGG 账户' ?></h2><p class="mt-0.5 text-xs text-slate-500">保存时会自动验证有效性</p></div>
+                    <span class="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><i class="fas fa-key" aria-hidden="true"></i></span>
+                    <div><h2 class="font-bold text-slate-900"><?= $hasToken ? '手动更换 API Token' : '手动填写 API Token' ?></h2><p class="mt-0.5 text-xs text-slate-500">高级选项：适合内网环境或手动粘贴已有 Token</p></div>
                 </div>
 
                 <form class="mt-6 space-y-4" action="<?= url('/admin/app-store/settings') ?>" method="post">
@@ -108,6 +127,7 @@ $returnTo = (string)($appStore['return_to'] ?? '');
                     <p class="text-xs leading-5 text-slate-500"><?= $returnTo !== '' ? '验证通过后将自动返回刚才的详情页继续购买或安装。' : '粘贴时请确保 Token 前后没有空格。更换 Token 不会删除已安装的应用或主题。' ?></p>
                     <button class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-3 text-sm font-semibold text-white hover:bg-indigo-700" type="submit"><i class="fas fa-circle-check" aria-hidden="true"></i>验证并保存 Token</button>
                 </form>
+                </div>
 
                 <?php if ($hasToken): ?>
                     <div class="mt-6 border-t border-slate-100 pt-5">

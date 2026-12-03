@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/bootstrap.php';
 
+use App\Services\AppStoreOAuthService;
 use App\Services\AppStorePurchaseService;
 use App\Services\QrCodeSvg;
 
@@ -69,4 +70,41 @@ $_SESSION['app_store_wechat_pay'] = [
 ];
 $check(AppStorePurchaseService::wechatPayState(42, 'plugin') === null, 'Expired WeChat Pay session auto-clears');
 
-echo "PASS app-store-purchase: {$checks} checks; QR SVG, safe return_to, domain normalization, WeChat Pay scoping\n";
+// 5. OAuth PKCE state generation, verification, and atomic consumption
+$_SESSION = [];
+$authUrl = AppStoreOAuthService::startAuthorization(
+    'popup',
+    '/admin/app-store/plugins/18',
+    'My Factory',
+    'https://factory.example.com',
+    'https://factory.example.com/admin/app-store/oauth/callback'
+);
+parse_str((string)parse_url($authUrl, PHP_URL_QUERY), $q);
+$check(($q['code_challenge_method'] ?? '') === 'S256', 'OAuth URL sets PKCE S256');
+$check(($q['site_name'] ?? '') === 'My Factory', 'OAuth URL forwards site name');
+$check(strlen((string)($q['state'] ?? '')) === 48, 'OAuth URL includes random hex state');
+
+$pending = AppStoreOAuthService::consumePendingState((string)$q['state']);
+$check($pending['mode'] === 'popup' && $pending['return_to'] === '/admin/app-store/plugins/18', 'Consumes popup mode and return_to');
+$check(AppStoreOAuthService::codeChallenge($pending['code_verifier']) === (string)$q['code_challenge'], 'PKCE verifier matches sent code_challenge');
+
+// Replaying the same state must fail
+$replayed = false;
+try {
+    AppStoreOAuthService::consumePendingState((string)$q['state']);
+} catch (\RuntimeException) {
+    $replayed = true;
+}
+$check($replayed, 'Consumed OAuth state cannot be replayed');
+
+// Mismatched state must fail
+AppStoreOAuthService::startAuthorization('redirect', '/admin/app-store', 'Site', 'https://a.test', 'https://a.test/admin/app-store/oauth/callback');
+$mismatchFailed = false;
+try {
+    AppStoreOAuthService::consumePendingState('wrong-state-value');
+} catch (\RuntimeException) {
+    $mismatchFailed = true;
+}
+$check($mismatchFailed, 'Mismatched OAuth state is rejected');
+
+echo "PASS app-store-purchase: {$checks} checks; QR SVG, safe return_to, domain normalization, WeChat Pay scoping, OAuth PKCE\n";

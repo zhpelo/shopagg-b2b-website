@@ -99,8 +99,14 @@ $returnTo = '/admin/app-store/plugins/' . $resourceId;
 
                 <div class="mt-auto space-y-3 pt-6">
                     <?php if (in_array($access, ['token_required', 'invalid_token'], true)): ?>
-                        <a class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 px-5 py-3 font-semibold text-white hover:bg-slate-800" href="<?= url('/admin/app-store/settings?return_to=' . rawurlencode($returnTo)) ?>">
-                            <i class="fas fa-link" aria-hidden="true"></i><?= $access === 'invalid_token' ? '重新绑定账户' : '配置 API Token' ?>
+                        <?php
+                        $oauthReturnTo = $returnTo;
+                        $oauthButtonLabel = $access === 'invalid_token' ? '重新一键授权 SHOPAGG 账户' : '使用 SHOPAGG 账户一键授权';
+                        $oauthButtonClass = 'inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-5 py-3 font-semibold text-white hover:bg-indigo-700';
+                        require APP_ROOT . '/app/views/admin/app-store/partials/oauth-connect-button.php';
+                        ?>
+                        <a class="block text-center text-xs font-semibold text-slate-500 hover:text-slate-800" href="<?= url('/admin/app-store/settings?return_to=' . rawurlencode($returnTo)) ?>">
+                            或手动填写 API Token
                         </a>
                     <?php elseif ($access === 'check_failed'): ?>
                         <a class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-5 py-3 font-semibold text-slate-700 hover:bg-slate-50" href="<?= url($returnTo) ?>">
