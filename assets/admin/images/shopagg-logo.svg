@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 140" width="600" height="140">
+  <title>SHOPAGG</title>
+  <g transform="translate(8,8) scale(0.484375)">
+    <rect x="8" y="8" width="240" height="240" rx="56" fill="#4F46E5"/>
+    <path fill="#FFFFFF" d="M80 50H191V77H92Q89 77 89 80V92Q89 95 92 95H191L164 122H62V68A18 18 0 0 1 80 50Z"/>
+    <path fill="#FFFFFF" d="M92 134H194V188A18 18 0 0 1 176 206H65V179H164Q167 179 167 176V164Q167 161 164 161H65Z"/>
+  </g>
+  <text x="156" y="96" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="78" font-weight="800" letter-spacing="3">SHOPAGG</text>
+</svg>
