@@ -180,8 +180,10 @@ class AdminController extends Controller {
         }
         
         // 登录失败
-        $errorHtml = '<div class="notification is-danger">登录失败，用户名或密码错误</div>';
-        $this->renderAdmin('登录', $errorHtml . $this->renderView('admin/login'), false);
+        $this->renderAdmin('登录', $this->renderView('admin/login', [
+            'error' => '登录失败，用户名或密码错误，请检查后重试',
+            'username' => $username,
+        ]), false);
     }
 
     /**
