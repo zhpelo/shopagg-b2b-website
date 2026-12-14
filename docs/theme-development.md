@@ -165,11 +165,21 @@ if (empty($products)) {
 
 ## 商业插件标准插槽（零售电商适配）
 
-若主题希望支持 `shopagg-commerce`（SHOPAGG 零售电商）等交易类插件，请在 `product_detail.php` 商品价格/操作区预留官方标准插槽：
+若主题希望原生支持 `shopagg-commerce`（SHOPAGG 零售电商）等交易类插件，推荐按以下 3 层轻量契约接入（参考 `themes/default/header.php` 与 `themes/default/product_detail.php`）：
 
-```php
-<?= plugin_slot('site.product.buy_box', ['product' => $item]) ?>
-```
-
-- 未启用电商插件或商品处于 `inquiry_only` 模式时，该插槽输出为空字符串，零额外开销；
-- 插件启用且商品开启 `hybrid` / `retail_only` 时，将直接在该槽位渲染 SKU 选择、库存与加购/直购面板（不再做整页 HTML 正则注入）。
+1. **商品电商元数据 Filter（`site.product.commerce_meta`）**：在 `product_detail.php` 顶部读取当前商品模式与已启用支付徽章（未装插件时自动回退 `inquiry_only`）：
+   ```php
+   $commerce = plugin_filter('site.product.commerce_meta', [
+       'enabled' => false,
+       'mode' => 'inquiry_only', // inquiry_only | hybrid | retail_only
+       'has_buy_box' => false,
+       'price_formatted' => '',
+       'in_stock' => true,
+       'payment_badges' => [],
+   ], ['product' => $item]);
+   ```
+2. **商品购买面板插槽（`site.product.buy_box`）**：在商品操作区预留插槽，插件直接渲染无外框内嵌的 SKU/数量/加购面板（零整页 HTML 正则注入）：
+   ```php
+   <?= plugin_slot('site.product.buy_box', ['product' => $item]) ?>
+   ```
+3. **品牌色 CSS Token 与事件联动**：在主题 `:root` 暴露 `--sc-primary`、`--sc-primary-hover`、`--sc-primary-soft`、`--sc-text` 变量以统一插件视觉；主题可监听 `sc:sku-change` / `sc:cart-updated` 并通过 `sc:trigger-action` 驱动移动端吸底栏。

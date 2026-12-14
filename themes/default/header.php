@@ -121,6 +121,15 @@ $schemaGraph = default_theme_schema_graph($site, [
             }
         }
     </script>
+    <style>
+        :root {
+            --sc-primary: <?= h($brandPrimary) ?>;
+            --sc-primary-hover: <?= h($brandPrimaryDark) ?>;
+            --sc-primary-soft: <?= h(default_theme_hex_adjust($brandPrimary, 0.94)) ?>;
+            --sc-text: <?= h($brandInk) ?>;
+            --sc-radius: 0.5rem;
+        }
+    </style>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0" crossorigin="anonymous" referrerpolicy="no-referrer">
     <?php
         $themeStylePath = get_stylesheet_directory() . '/style.css';
