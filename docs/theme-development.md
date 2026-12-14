@@ -160,3 +160,16 @@ if (empty($products)) {
 - [ ] 轮播区块使用 `select` 关联后台轮播图数据，默认选中第一项
 - [ ] 全部动态输出经过 `h()` / `url()` / `asset_url()` 转义，空数据状态不报错
 - [ ] 移动端、平板与桌面端无横向溢出或遮挡，视觉样式以 Tailwind 类名为主
+
+---
+
+## 商业插件标准插槽（零售电商适配）
+
+若主题希望支持 `shopagg-commerce`（SHOPAGG 零售电商）等交易类插件，请在 `product_detail.php` 商品价格/操作区预留官方标准插槽：
+
+```php
+<?= plugin_slot('site.product.buy_box', ['product' => $item]) ?>
+```
+
+- 未启用电商插件或商品处于 `inquiry_only` 模式时，该插槽输出为空字符串，零额外开销；
+- 插件启用且商品开启 `hybrid` / `retail_only` 时，将直接在该槽位渲染 SKU 选择、库存与加购/直购面板（不再做整页 HTML 正则注入）。

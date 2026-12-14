@@ -176,6 +176,8 @@ $related_products = array_slice($related_products, 0, lighthouse_theme_limit('pr
 
                     <hr class="border-slate-100 my-6">
 
+                    <?= plugin_slot('site.product.buy_box', ['product' => $item]) ?>
+
                     <!-- Action Buttons -->
                     <div class="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <button id="open-inquiry-modal"
