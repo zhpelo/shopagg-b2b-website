@@ -273,6 +273,9 @@ $statusMap = [
                                             <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-edit"></i></span>
                                             <span>编辑</span>
                                         </a>
+                                        <button type="button" data-post-action="<?= url('/admin/products/duplicate') ?>" data-post-payload="<?= h(json_encode(['id' => (int)$row['id'], 'return_to' => $returnPath])) ?>" class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-indigo-50 hover:text-indigo-600" title="复制为草稿">
+                                            <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-copy"></i></span>
+                                        </button>
                                         <button type="button" data-post-action="<?= url('/admin/products/delete') ?>" data-post-payload="<?= h(json_encode(['id' => (int)$row['id'], 'return_to' => $returnPath])) ?>" class="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-rose-50 text-rose-600 transition hover:bg-rose-100" data-confirm-message="确定要将该产品移入回收站吗？">
                                             <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-trash-alt"></i></span>
                                         </button>

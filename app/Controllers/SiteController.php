@@ -320,15 +320,27 @@ class SiteController extends BaseController {
     public function contact(): void {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             csrf_check();
+            if (\App\Services\FormSpamGuard::isHoneypotTriggered($_POST)) {
+                $this->renderSite('thanks');
+                return;
+            }
+            $ip = \App\Services\FormSpamGuard::resolveClientIp($_SERVER);
+            $rate = \App\Services\FormSpamGuard::checkAndRecordRateLimit('contact', $ip);
+            if (!$rate['allowed']) {
+                $this->renderRateLimitExceeded($rate['retry_after']);
+            }
             try {
                 $input = plugin_filter('form.before_validate', [
-                    'name' => trim((string)$_POST['name']),
-                    'email' => trim((string)$_POST['email']),
+                    'name' => trim((string)($_POST['name'] ?? '')),
+                    'email' => trim((string)($_POST['email'] ?? '')),
                     'company' => trim((string)($_POST['company'] ?? '')),
                     'phone' => trim((string)($_POST['phone'] ?? '')),
-                    'message' => trim((string)$_POST['message']),
+                    'message' => trim((string)($_POST['message'] ?? '')),
                 ], ['form' => 'contact']);
             } catch (FormValidationException) {
+                $this->redirectAfterFormValidationFailure('/contact');
+            }
+            if ($input['name'] === '' || filter_var($input['email'], FILTER_VALIDATE_EMAIL) === false) {
                 $this->redirectAfterFormValidationFailure('/contact');
             }
             $id = (new Message())->create($input);
@@ -342,26 +354,47 @@ class SiteController extends BaseController {
 
     public function inquiry(): void {
         csrf_check();
+        if (\App\Services\FormSpamGuard::isHoneypotTriggered($_POST)) {
+            $this->renderSite('thanks');
+            return;
+        }
+        $ip = \App\Services\FormSpamGuard::resolveClientIp($_SERVER);
+        $rate = \App\Services\FormSpamGuard::checkAndRecordRateLimit('inquiry', $ip);
+        if (!$rate['allowed']) {
+            $this->renderRateLimitExceeded($rate['retry_after']);
+        }
         try {
             $input = plugin_filter('form.before_validate', [
                 'product_id' => (int)($_POST['product_id'] ?? 0),
-                'name' => trim((string)$_POST['name']),
-                'email' => trim((string)$_POST['email']),
+                'name' => trim((string)($_POST['name'] ?? '')),
+                'email' => trim((string)($_POST['email'] ?? '')),
                 'company' => trim((string)($_POST['company'] ?? '')),
                 'phone' => trim((string)($_POST['phone'] ?? '')),
                 'quantity' => trim((string)($_POST['quantity'] ?? '')),
                 'message' => trim((string)($_POST['message'] ?? '')),
-                'ip' => $_SERVER['REMOTE_ADDR'] ?? '',
+                'ip' => $ip,
                 'user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
                 'source_url' => $_SERVER['HTTP_REFERER'] ?? '',
             ], ['form' => 'inquiry']);
         } catch (FormValidationException) {
             $this->redirectAfterFormValidationFailure('/products');
         }
+        if ($input['name'] === '' || filter_var($input['email'], FILTER_VALIDATE_EMAIL) === false) {
+            $this->redirectAfterFormValidationFailure('/products');
+        }
         $id = (new Inquiry())->create($input);
         plugin_event('inquiry.created', ['id' => $id, 'data' => $input]);
         plugin_event('form.submitted', ['form' => 'inquiry', 'id' => $id, 'data' => $input]);
         $this->renderSite('thanks');
+    }
+
+    private function renderRateLimitExceeded(int $retryAfter): never {
+        http_response_code(429);
+        header('Retry-After: ' . max(1, $retryAfter));
+        header('Content-Type: text/html; charset=utf-8');
+        $minutes = max(1, (int)ceil($retryAfter / 60));
+        echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Too Many Requests</title><style>body{font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px}.card{max-width:460px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:32px;box-shadow:0 10px 30px rgba(15,23,42,.06);text-align:center}h1{margin:0 0 12px;font-size:20px}p{margin:0 0 20px;color:#475569;line-height:1.6}a{display:inline-block;padding:10px 20px;border-radius:10px;background:#4f46e5;color:#fff;text-decoration:none;font-weight:600}</style></head><body><div class="card"><h1>Too Many Submissions</h1><p>You have submitted too many requests in a short period. Please wait about ' . $minutes . ' minute(s) and try again.</p><a href="javascript:history.back()">Go Back</a></div></body></html>';
+        exit;
     }
 
     private function redirectAfterFormValidationFailure(string $fallback): never {

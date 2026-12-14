@@ -11,6 +11,12 @@
                 <p class="mt-1 text-sm text-white/80">共收到 <?= (int)($pagination['total'] ?? count($messages)) ?> 条留言</p>
             </div>
         </div>
+        <div class="header-actions flex items-center gap-3">
+            <a href="<?= url('/admin/messages/export') ?>" class="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-indigo-600 shadow-sm transition hover:bg-slate-50">
+                <span class="inline-flex h-5 w-5 items-center justify-center"><i class="fas fa-download"></i></span>
+                <span>导出 CSV</span>
+            </a>
+        </div>
     </div>
 </div>
 

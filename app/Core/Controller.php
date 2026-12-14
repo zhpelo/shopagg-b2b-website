@@ -40,10 +40,11 @@ abstract class Controller {
         // 获取页面内容
         $pageContent = $this->loadViewFile($view, $actualThemePath, $defaultThemePath, $data);
         
-        // 先完整生成页面，再统一执行插件过滤器和页面插槽，避免主题必须逐个适配插件。
+        // 先完整生成页面，再统一注入防垃圾蜜罐、执行插件过滤器和页面插槽，避免主题必须逐个适配。
         $html = ($this->loadFileContent($actualThemePath . '/header.php', $defaultThemePath . '/header.php', $data) ?? '')
             . $pageContent
             . ($this->loadFileContent($actualThemePath . '/footer.php', $defaultThemePath . '/footer.php', $data) ?? '');
+        $html = \App\Services\FormSpamGuard::injectHoneypotIntoHtml($html);
         if (class_exists(PluginRuntime::class)) {
             $runtime = PluginRuntime::instance();
             $html = $runtime->filters()->apply('site.response.html', $html, ['theme' => $theme, 'view' => $view]);

@@ -587,6 +587,25 @@ class AdminController extends Controller {
         $this->redirect(\App\Core\AdminForm::savedPath('/admin/products', '/admin/products/edit', $id, $_POST + $_GET));
     }
 
+    public function productDuplicate(): void {
+        csrf_check();
+        $id = (int)($_POST['id'] ?? 0);
+        $returnPath = $this->getProductReturnPath();
+        if ($id <= 0) {
+            $this->redirect($returnPath);
+        }
+
+        try {
+            $service = new \App\Services\ProductService($this->productModel(), $this->db());
+            $newId = $service->duplicate($id);
+            plugin_event('product.created', ['id' => $newId, 'source_id' => $id, 'duplicated' => true]);
+            $editPath = '/admin/products/edit?id=' . $newId . '&return_to=' . rawurlencode($returnPath);
+            $this->redirect($this->pathWithMessage($editPath, 'success', '已复制产品副本，当前为草稿状态，请修改后发布'));
+        } catch (\Throwable $e) {
+            $this->redirect($this->pathWithMessage($returnPath, 'error', $e->getMessage()));
+        }
+    }
+
     public function productDelete(): void {
         csrf_check();
         $id = (int)($_POST['id'] ?? 0);
@@ -1359,6 +1378,29 @@ class AdminController extends Controller {
         $this->redirect($this->pathWithMessage($this->getListReturnPath('/admin/messages'), 'success', '留言已删除'));
     }
 
+    public function messageExport(): void {
+        $messages = $this->messageModel()->getAll();
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename=messages_' . date('Ymd') . '.csv');
+        $output = fopen('php://output', 'w');
+        // 添加 BOM 以支持 Excel 正确识别 UTF-8
+        fprintf($output, chr(0xEF).chr(0xBB).chr(0xBF));
+        fputcsv($output, ['ID', 'Date', 'Name', 'Email', 'Company', 'Phone', 'Message'], ',', '"', '\\');
+        foreach ($messages as $m) {
+            fputcsv($output, [
+                $m['id'],
+                $m['created_at'],
+                \App\Services\FormSpamGuard::escapeCsvCell($m['name'] ?? ''),
+                \App\Services\FormSpamGuard::escapeCsvCell($m['email'] ?? ''),
+                \App\Services\FormSpamGuard::escapeCsvCell($m['company'] ?? ''),
+                \App\Services\FormSpamGuard::escapeCsvCell($m['phone'] ?? ''),
+                \App\Services\FormSpamGuard::escapeCsvCell($m['message'] ?? ''),
+            ], ',', '"', '\\');
+        }
+        fclose($output);
+        exit;
+    }
+
     public function inquiryList(): void {
         $status = $_GET['status'] ?? '';
         $pagination = $this->inquiryModel()->getPage(['status' => $status], (int)($_GET['page'] ?? 1), (int)($_GET['per_page'] ?? 20));
@@ -1413,15 +1455,15 @@ class AdminController extends Controller {
             fputcsv($output, [
                 $i['id'],
                 $i['created_at'],
-                $i['product_title'] ?? 'General',
-                $i['name'],
-                $i['email'],
-                $i['company'],
-                $i['phone'],
-                $i['quantity'],
-                $i['status'],
-                $i['ip'],
-                $i['source_url']
+                \App\Services\FormSpamGuard::escapeCsvCell($i['product_title'] ?? 'General'),
+                \App\Services\FormSpamGuard::escapeCsvCell($i['name'] ?? ''),
+                \App\Services\FormSpamGuard::escapeCsvCell($i['email'] ?? ''),
+                \App\Services\FormSpamGuard::escapeCsvCell($i['company'] ?? ''),
+                \App\Services\FormSpamGuard::escapeCsvCell($i['phone'] ?? ''),
+                \App\Services\FormSpamGuard::escapeCsvCell($i['quantity'] ?? ''),
+                \App\Services\FormSpamGuard::escapeCsvCell($i['status'] ?? ''),
+                \App\Services\FormSpamGuard::escapeCsvCell($i['ip'] ?? ''),
+                \App\Services\FormSpamGuard::escapeCsvCell($i['source_url'] ?? '')
             ], ',', '"', '\\');
         }
         fclose($output);

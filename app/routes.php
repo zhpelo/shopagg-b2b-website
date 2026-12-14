@@ -85,6 +85,7 @@ function register_routes(Router $router): void {
     $router->add('POST', '/admin/products/create', [AdminController::class, 'productStore']);
     $router->add('GET', '/admin/products/edit', [AdminController::class, 'productEdit']);
     $router->add('POST', '/admin/products/edit', [AdminController::class, 'productUpdate']);
+    $router->add('POST', '/admin/products/duplicate', [AdminController::class, 'productDuplicate']);
     $router->add('POST', '/admin/products/delete', [AdminController::class, 'productDelete']);
     $router->add('POST', '/admin/products/restore', [AdminController::class, 'productRestore']);
     $router->add('POST', '/admin/products/permanent-delete', [AdminController::class, 'productPermanentDelete']);
@@ -134,6 +135,7 @@ function register_routes(Router $router): void {
     $router->add('GET', '/admin/messages', [AdminController::class, 'messageList']);
     $router->add('GET', '/admin/messages/detail', [AdminController::class, 'messageDetail']);
     $router->add('POST', '/admin/messages/delete', [AdminController::class, 'messageDelete']);
+    $router->add('GET', '/admin/messages/export', [AdminController::class, 'messageExport']);
     $router->add('GET', '/admin/inquiries', [AdminController::class, 'inquiryList']);
     $router->add('GET', '/admin/inquiries/detail', [AdminController::class, 'inquiryDetail']);
     $router->add('POST', '/admin/inquiries/status', [AdminController::class, 'inquiryUpdateStatus']);

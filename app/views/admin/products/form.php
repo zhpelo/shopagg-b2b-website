@@ -26,6 +26,15 @@ $priceRangeMax = $product['price_range_max'] ?? '';
     </div>
 </div>
 
+<?php if (isset($_GET['success'])): ?>
+    <div class="relative mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-4 text-sm text-emerald-800 shadow-sm">
+        <button type="button" class="absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 transition hover:bg-emerald-200" data-dismiss-parent aria-label="关闭提示">
+            <i class="fas fa-times text-xs"></i>
+        </button>
+        <?= h($_GET['success']) ?>
+    </div>
+<?php endif; ?>
+
 <form method="post" action="<?= h(url($action)) ?>" enctype="multipart/form-data" id="product-form" class="modern-form">
     <input type="hidden" name="return_to" value="<?= h($returnPath) ?>">
     <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
