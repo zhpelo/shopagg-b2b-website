@@ -1359,9 +1359,9 @@ function get_google_translate_widget(array $site = [], string $buttonClass = 'bu
         <div class="{$safeButtonClass}" onclick="toggleLangDropdown()">
             <span class="icon"><span id="current-language-flag" class="fi fi-us"></span></span>
             <span id="current-language-text">English</span>
-            <span class="icon is-small"><i class="fa-solid fa-angle-down"></i></span>
+            <span class="icon"><i class="fa-solid fa-angle-down"></i></span>
         </div>
-        <div class="lang-dropdown box" style="padding: 0.5rem;">
+        <div class="lang-dropdown" style="padding: 0.5rem;">
             {$options}
         </div>
     </div>
