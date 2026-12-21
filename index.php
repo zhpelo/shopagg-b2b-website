@@ -16,7 +16,7 @@ declare(strict_types=1);
 
 // 标记入口点，防止直接访问 app 目录文件
 define('APP_ENTRY_POINT', true);
-define('APP_VERSION', '1.3.8');
+define('APP_VERSION', '1.3.9');
 // 应用安全响应头
 if (!headers_sent()) {
     header('X-Content-Type-Options: nosniff');
@@ -37,30 +37,40 @@ $scriptName = str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? '/index.php');
 $basePath = rtrim(dirname($scriptName), '/');
 define('APP_BASE_PATH', ($basePath === '' || $basePath === '/') ? '' : '/' . ltrim($basePath, '/'));
 
-// Debug 模式：根目录下创建 .env 文件并写入 APP_DEBUG=true 即可开启
+// Debug 模式：支持环境变量 APP_DEBUG 或根目录 .env 文件（APP_DEBUG=true）
+$envDebug = getenv('APP_DEBUG');
+$debugMode = is_string($envDebug) && in_array(strtolower(trim($envDebug)), ['true', '1', 'on', 'yes'], true);
 $envFile = APP_ROOT . '/.env';
-$debugMode = false;
 if (is_file($envFile)) {
     foreach (file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
-        if (str_starts_with(trim($line), '#')) continue;
-        if (stripos($line, 'APP_DEBUG') === 0) {
-            $debugMode = strtolower(trim(explode('=', $line, 2)[1] ?? '')) === 'true';
+        $trimmed = trim($line);
+        if ($trimmed === '' || str_starts_with($trimmed, '#')) continue;
+        if (stripos($trimmed, 'APP_DEBUG') === 0 && str_contains($trimmed, '=')) {
+            $val = strtolower(trim(trim(explode('=', $trimmed, 2)[1] ?? ''), "\"'"));
+            $debugMode = in_array($val, ['true', '1', 'on', 'yes'], true);
         }
     }
 }
 define('APP_DEBUG', $debugMode);
 
+$logDir = APP_ROOT . '/uploads/logs';
+if (!is_dir($logDir)) {
+    @mkdir($logDir, 0755, true);
+}
+ini_set('log_errors', '1');
+ini_set('error_log', $logDir . '/error.log');
+
 if (APP_DEBUG) {
-    ini_set('display_errors', '1');
+    ini_set('display_errors', '0'); // 统一由 ErrorRenderer 输出格式化调试页，避免破坏响应头
     ini_set('display_startup_errors', '1');
     error_reporting(E_ALL);
 } else {
     ini_set('display_errors', '0');
     ini_set('display_startup_errors', '0');
     error_reporting(E_ALL & ~E_DEPRECATED);
-    ini_set('log_errors', '1');
-    ini_set('error_log', APP_ROOT . '/uploads/logs/error.log');
 }
+
+require_once APP_ROOT . '/app/Core/ErrorRenderer.php';
 
 set_error_handler(function (int $errno, string $errstr, string $errfile, int $errline): bool {
     if (!(error_reporting() & $errno)) return false;
@@ -69,35 +79,32 @@ set_error_handler(function (int $errno, string $errstr, string $errfile, int $er
         E_NOTICE, E_USER_NOTICE   => 'Notice',
         default                    => 'Error',
     };
-    $message = "[{$label}] {$errstr} in {$errfile}:{$errline}";
-    if (APP_DEBUG) {
-        error_log($message);
-    }
-    if ($errno === E_USER_ERROR) {
+    error_log("[{$label}] {$errstr} in {$errfile}:{$errline}");
+    if ($errno === E_USER_ERROR || $errno === E_RECOVERABLE_ERROR) {
         throw new \ErrorException($errstr, 0, $errno, $errfile, $errline);
     }
     return true;
 });
 
 set_exception_handler(function (\Throwable $e): void {
-    $code = $e->getCode() ?: 500;
-    if (!headers_sent()) {
-        http_response_code((int)$code >= 400 && (int)$code < 600 ? (int)$code : 500);
-    }
-    if (APP_DEBUG) {
-        echo '<div style="font-family:monospace;padding:2rem;max-width:960px;margin:2rem auto">';
-        echo '<h1 style="color:#dc2626;margin-bottom:1rem">⚠ Debug Error</h1>';
-        echo '<p style="font-size:1.25rem;color:#111"><strong>' . htmlspecialchars(get_class($e)) . '</strong>: ' . htmlspecialchars($e->getMessage()) . '</p>';
-        echo '<p style="color:#666;margin:.5rem 0">File: ' . htmlspecialchars($e->getFile()) . ':' . $e->getLine() . '</p>';
-        echo '<pre style="background:#1e293b;color:#e2e8f0;padding:1.5rem;border-radius:.75rem;overflow-x:auto;font-size:.875rem;line-height:1.6;margin-top:1rem">' . htmlspecialchars($e->getTraceAsString()) . '</pre>';
-        echo '</div>';
-    } else {
-        error_log('[Exception] ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
-        if (!headers_sent()) {
-            header('Location: ' . (defined('APP_BASE_PATH') ? APP_BASE_PATH : '') . '/404');
-        }
-    }
+    $errorId = \App\Core\ErrorRenderer::generateErrorId();
+    error_log("[Exception][{$errorId}] " . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+    \App\Core\ErrorRenderer::renderThrowable($e, APP_DEBUG, $errorId);
     exit(1);
+});
+
+register_shutdown_function(function (): void {
+    $error = error_get_last();
+    if ($error === null) {
+        return;
+    }
+    $fatalTypes = [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR];
+    if (!in_array((int)$error['type'], $fatalTypes, true)) {
+        return;
+    }
+    $errorId = \App\Core\ErrorRenderer::generateErrorId();
+    error_log("[Fatal][{$errorId}] " . ($error['message'] ?? 'Fatal error') . ' in ' . ($error['file'] ?? '') . ':' . ($error['line'] ?? 0));
+    \App\Core\ErrorRenderer::renderFatal($error, APP_DEBUG, $errorId);
 });
 
 // PSR-4 自动加载

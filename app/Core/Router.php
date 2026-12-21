@@ -145,7 +145,7 @@ final class Router {
                 } catch (\Throwable $e) {
                     if ($route['plugin_id']) PluginRuntime::instance()->registry()->recordFailure((string)$route['plugin_id'], $e);
                     http_response_code(500);
-                    echo defined('APP_DEBUG') && APP_DEBUG ? h($e->getMessage()) : 'Plugin middleware failed';
+                    \App\Core\ErrorRenderer::renderThrowable($e, defined('APP_DEBUG') && APP_DEBUG);
                     return false;
                 } finally {
                     if ($route['plugin_id']) PluginRuntime::endInvocation();
