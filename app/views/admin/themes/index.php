@@ -61,7 +61,7 @@ if (window.location.hash === '#app-store-account') {
                 $installedVersion = $update['installed_version'] ?? $theme['version'];
             ?>
                 <article class="overflow-hidden rounded-xl border border-slate-200 bg-white">
-                    <div class="aspect-[1/1] overflow-hidden border-b border-slate-100 bg-slate-100"><?php if (!empty($theme['preview_url'])): ?><img src="<?= h($theme['preview_url']) ?>" alt="<?= h($theme['name']) ?>" class="h-full w-full object-cover"><?php else: ?><div class="flex h-full items-center justify-center text-sm text-slate-400">无预览图片</div><?php endif; ?></div>
+                    <div class="aspect-[16/10] overflow-hidden border-b border-slate-100 bg-slate-100"><?php if (!empty($theme['preview_url'])): ?><img src="<?= h($theme['preview_url']) ?>" alt="<?= h($theme['name']) ?>" class="h-full w-full object-cover object-top"><?php else: ?><div class="flex h-full items-center justify-center text-sm text-slate-400">无预览图片</div><?php endif; ?></div>
                     <div class="p-4">
                         <div class="flex items-start justify-between gap-3"><div class="min-w-0"><h2 class="truncate font-bold text-slate-900"><?= h($theme['name']) ?></h2><p class="mt-1 text-xs text-slate-500"><?= h($theme['slug']) ?><?= $installedVersion !== '' ? ' · v' . h($installedVersion) : '' ?></p></div><span class="shrink-0 rounded-md px-2 py-1 text-xs font-semibold <?= !empty($theme['is_active']) ? 'bg-indigo-50 text-indigo-700' : (!empty($theme['is_valid']) ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700') ?>"><?= !empty($theme['is_active']) ? '当前使用' : (!empty($theme['is_valid']) ? '可用' : '待修正') ?></span></div>
                         <?php if ($update !== null): ?>

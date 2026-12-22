@@ -6,7 +6,8 @@ $name = (string)($plugin['name'] ?? '未命名插件');
 $version = (string)($plugin['version'] ?? '');
 $vendor = (string)($plugin['vendor'] ?? $plugin['author'] ?? $plugin['developer'] ?? 'SHOPAGG');
 $description = trim((string)($plugin['description'] ?? $plugin['short_description'] ?? ''));
-$image = (string)($plugin['cover_image'] ?? $plugin['banner_image'] ?? $plugin['icon_url'] ?? '');
+$image = (string)($plugin['cover_image'] ?? '');
+$iconImage = (string)($plugin['icon_image'] ?? $plugin['icon_url'] ?? '');
 $isFree = !empty($plugin['is_free']) || (float)($plugin['price'] ?? 0) <= 0;
 $formattedPrice = trim((string)($plugin['price_formatted'] ?? ''));
 $priceText = $isFree ? '免费' : ($formattedPrice !== '' ? $formattedPrice : '¥' . number_format((float)($plugin['price'] ?? 0), 2));
@@ -46,12 +47,12 @@ $returnTo = '/admin/app-store/plugins/' . $resourceId;
 
     <div class="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <div class="grid lg:grid-cols-2">
-            <div class="relative aspect-square overflow-hidden bg-gradient-to-br from-indigo-50 via-violet-100 to-indigo-300">
+            <div class="relative aspect-[16/10] overflow-hidden bg-gradient-to-br from-indigo-50 via-violet-100 to-indigo-300">
                 <?php if ($image !== ''): ?>
-                    <img class="h-full w-full object-cover" src="<?= h($image) ?>" alt="">
+                    <img class="h-full w-full object-cover object-top" src="<?= h($image) ?>" alt="">
                 <?php else: ?>
-                    <div class="flex h-full flex-col items-center justify-center gap-5 text-indigo-600" aria-hidden="true">
-                        <i class="fas fa-plug text-7xl"></i>
+                    <div class="flex h-full flex-col items-center justify-center gap-4 text-indigo-600" aria-hidden="true">
+                        <i class="fas fa-plug text-6xl"></i>
                         <span class="text-xl font-bold tracking-wide">SHOPAGG</span>
                     </div>
                 <?php endif; ?>
@@ -63,8 +64,19 @@ $returnTo = '/admin/app-store/plugins/' . $resourceId;
 
             <div class="flex flex-col p-6 sm:p-8">
                 <a class="text-sm font-semibold text-slate-500 hover:text-slate-900" href="<?= url('/admin/app-store?type=plugin') ?>"><i class="fas fa-arrow-left mr-2" aria-hidden="true"></i>返回应用商店</a>
-                <h1 class="mt-6 text-2xl font-bold text-slate-900 sm:text-3xl"><?= h($name) ?></h1>
-                <p class="mt-2 text-sm text-slate-500"><?= $version !== '' ? '最新版本 v' . h($version) . ' · ' : '' ?><?= h($vendor) ?></p>
+                <div class="mt-6 flex items-center gap-4">
+                    <?php if ($iconImage !== ''): ?>
+                        <img class="h-16 w-16 shrink-0 rounded-2xl border border-slate-200 bg-white object-cover shadow-sm" src="<?= h($iconImage) ?>" alt="<?= h($name) ?>">
+                    <?php else: ?>
+                        <span class="inline-flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-indigo-50 text-indigo-600" aria-hidden="true">
+                            <i class="fas fa-plug text-2xl"></i>
+                        </span>
+                    <?php endif; ?>
+                    <div class="min-w-0">
+                        <h1 class="text-2xl font-bold text-slate-900 sm:text-3xl"><?= h($name) ?></h1>
+                        <p class="mt-1 text-sm text-slate-500"><?= $version !== '' ? '最新版本 v' . h($version) . ' · ' : '' ?><?= h($vendor) ?></p>
+                    </div>
+                </div>
                 <p class="mt-6 text-base leading-7 text-slate-600"><?= h($description !== '' ? $description : '暂无插件简介') ?></p>
 
                 <div class="mt-6 grid grid-cols-3 gap-3 text-sm">
@@ -140,6 +152,37 @@ $returnTo = '/admin/app-store/plugins/' . $resourceId;
             </div>
         </div>
     </div>
+
+    <?php
+    $pluginScreenshots = [];
+    foreach ((array)($plugin['screenshots'] ?? []) as $shot) {
+        if (is_string($shot) && trim($shot) !== '') {
+            $pluginScreenshots[] = ['url' => trim($shot), 'caption' => ''];
+        } elseif (is_array($shot) && trim((string)($shot['url'] ?? '')) !== '') {
+            $pluginScreenshots[] = [
+                'url' => trim((string)$shot['url']),
+                'caption' => trim((string)($shot['caption'] ?? '')),
+            ];
+        }
+    }
+    ?>
+    <?php if ($pluginScreenshots !== []): ?>
+        <section class="rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
+            <h2 class="text-lg font-bold text-slate-900">插件截图</h2>
+            <div class="mt-4 grid gap-4 md:grid-cols-2">
+                <?php foreach ($pluginScreenshots as $shot): ?>
+                    <figure class="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                        <a href="<?= h($shot['url']) ?>" target="_blank" rel="noreferrer">
+                            <img src="<?= h($shot['url']) ?>" alt="<?= h($shot['caption'] !== '' ? $shot['caption'] : $name) ?>" class="aspect-[16/10] w-full object-cover object-top" loading="lazy">
+                        </a>
+                        <?php if ($shot['caption'] !== ''): ?>
+                            <figcaption class="px-4 py-3 text-sm text-slate-600"><?= h($shot['caption']) ?></figcaption>
+                        <?php endif; ?>
+                    </figure>
+                <?php endforeach; ?>
+            </div>
+        </section>
+    <?php endif; ?>
 
     <section class="rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
         <h2 class="text-lg font-bold text-slate-900">插件详情</h2>

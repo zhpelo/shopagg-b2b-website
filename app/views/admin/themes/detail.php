@@ -40,10 +40,7 @@ $detailContent = $details !== '' ? $details : (string)($sections['description'] 
 $installation = trim((string)($sections['installation'] ?? ''));
 $changelog = trim((string)($sections['changelog'] ?? ''));
 $coverImage = (string)($theme['cover_image'] ?? '');
-$banners = is_array($theme['banners'] ?? null) ? $theme['banners'] : [];
-if ($coverImage === '') {
-    $coverImage = (string)($banners['high'] ?? $banners['low'] ?? '');
-}
+$iconImage = (string)($theme['icon_image'] ?? $theme['icon_url'] ?? '');
 
 $screenshots = [];
 foreach ((array)($theme['screenshots'] ?? []) as $screenshot) {
@@ -108,11 +105,11 @@ $lastUpdated = format_date((string)($theme['last_updated'] ?? ''), 'Y-m-d');
 
     <div class="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <div class="grid gap-0 lg:grid-cols-12">
-            <div class="relative min-h-[280px] bg-slate-100 lg:col-span-7">
+            <div class="relative aspect-[16/10] overflow-hidden bg-slate-100 lg:col-span-7">
                 <?php if ($coverImage !== ''): ?>
-                    <img src="<?= h($coverImage) ?>" alt="<?= h($name) ?>" class="h-full min-h-[280px] w-full object-cover">
+                    <img src="<?= h($coverImage) ?>" alt="<?= h($name) ?>" class="h-full w-full object-cover object-top">
                 <?php else: ?>
-                    <div class="flex h-full min-h-[280px] items-center justify-center bg-slate-100 text-slate-500">
+                    <div class="flex h-full items-center justify-center bg-slate-100 text-slate-500">
                         <div class="text-center">
                             <i class="fas fa-store mb-3 text-4xl text-sky-400"></i>
                             <p class="text-sm font-semibold">App Store B2B Theme</p>
@@ -131,8 +128,15 @@ $lastUpdated = format_date((string)($theme['last_updated'] ?? ''), 'Y-m-d');
                         <span class="rounded-full <?= $isFree ? 'bg-emerald-50 text-emerald-600' : 'bg-amber-50 text-amber-700' ?> px-3 py-1 text-xs font-semibold"><?= h($priceText) ?></span>
                     </div>
 
-                    <h1 class="text-2xl font-bold text-slate-900 sm:text-3xl"><?= h($name) ?></h1>
-                    <p class="mt-2 break-all text-sm text-slate-500"><?= h($slug) ?></p>
+                    <div class="flex items-center gap-4">
+                        <?php if ($iconImage !== ''): ?>
+                            <img src="<?= h($iconImage) ?>" alt="<?= h($name) ?>" class="h-16 w-16 shrink-0 rounded-2xl border border-slate-200 bg-white object-cover shadow-sm">
+                        <?php endif; ?>
+                        <div class="min-w-0">
+                            <h1 class="text-2xl font-bold text-slate-900 sm:text-3xl"><?= h($name) ?></h1>
+                            <p class="mt-1 break-all text-sm text-slate-500"><?= h($slug) ?></p>
+                        </div>
+                    </div>
 
                     <p class="mt-5 text-sm leading-7 text-slate-600">
                         <?= $description !== '' ? h($description) : '暂无主题简介' ?>
@@ -192,7 +196,7 @@ $lastUpdated = format_date((string)($theme['last_updated'] ?? ''), 'Y-m-d');
                         <?php foreach ($screenshots as $screenshot): ?>
                             <figure class="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
                                 <a href="<?= h($screenshot['url']) ?>" target="_blank" rel="noreferrer">
-                                    <img src="<?= h($screenshot['url']) ?>" alt="<?= h($screenshot['caption'] !== '' ? $screenshot['caption'] : $name) ?>" class="aspect-[4/3] w-full object-cover">
+                                    <img src="<?= h($screenshot['url']) ?>" alt="<?= h($screenshot['caption'] !== '' ? $screenshot['caption'] : $name) ?>" class="aspect-[16/10] w-full object-cover object-top">
                                 </a>
                                 <?php if ($screenshot['caption'] !== ''): ?>
                                     <figcaption class="px-4 py-3 text-sm text-slate-600"><?= h($screenshot['caption']) ?></figcaption>

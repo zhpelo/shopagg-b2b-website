@@ -72,22 +72,32 @@ $pageUrl = static function (int $pageNumber, bool $refresh = false) use ($filter
             <?php foreach ($items as $item): ?>
                 <article class="min-w-0 overflow-hidden border border-slate-200 bg-white shadow-sm transition-shadow hover:shadow-md">
                     <a class="group flex h-full flex-col focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-blue-600" href="<?= url($item['detail_url']) ?>">
-                        <div class="relative aspect-square overflow-hidden bg-gradient-to-br from-indigo-50 via-violet-100 to-indigo-300">
+                        <div class="relative aspect-[16/10] overflow-hidden bg-gradient-to-br from-indigo-50 via-violet-100 to-indigo-300">
                             <?php if ($item['image']): ?>
-                                <img class="h-full w-full object-cover" src="<?= h($item['image']) ?>" alt="" loading="lazy">
+                                <img class="h-full w-full object-cover object-top" src="<?= h($item['image']) ?>" alt="" loading="lazy">
                             <?php else: ?>
-                                <div class="flex h-full flex-col items-center justify-center gap-4 text-indigo-600" aria-hidden="true">
-                                    <i class="fas fa-<?= $item['type'] === 'plugin' ? 'plug' : 'swatchbook' ?> text-6xl"></i>
-                                    <span class="text-lg font-bold tracking-wide">SHOPAGG</span>
+                                <div class="flex h-full flex-col items-center justify-center gap-3 text-indigo-600" aria-hidden="true">
+                                    <i class="fas fa-<?= $item['type'] === 'plugin' ? 'plug' : 'swatchbook' ?> text-5xl"></i>
+                                    <span class="text-base font-bold tracking-wide">SHOPAGG</span>
                                 </div>
                             <?php endif; ?>
-                            
                         </div>
-                        <div class="flex flex-1 flex-col px-6 pb-6 pt-7">
-                            <h3 class="line-clamp-2 text-xl font-bold leading-snug text-slate-900 group-hover:text-blue-600" title="<?= h($item['name']) ?>"><?= h($item['name']) ?></h3>
-                            <p class="mt-2 text-sm text-slate-400"><?php if ($item['version']): ?>v<?= h($item['version']) ?> · <?php endif; ?><?= h($item['vendor']) ?></p>
-                            <div class="mt-5 max-h-[112px] flex-1">
-                                <p class="line-clamp-4 text-base leading-7 text-slate-600">
+                        <div class="flex flex-1 flex-col px-5 pb-5 pt-5">
+                            <div class="flex items-start gap-3">
+                                <?php if (!empty($item['icon'])): ?>
+                                    <img class="h-9 w-9 shrink-0 rounded-lg border border-slate-200 bg-white object-cover" src="<?= h($item['icon']) ?>" alt="" loading="lazy">
+                                <?php else: ?>
+                                    <span class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-indigo-600" aria-hidden="true">
+                                        <i class="fas fa-<?= $item['type'] === 'plugin' ? 'plug' : 'swatchbook' ?> text-sm"></i>
+                                    </span>
+                                <?php endif; ?>
+                                <div class="min-w-0 flex-1">
+                                    <h3 class="line-clamp-2 text-lg font-bold leading-snug text-slate-900 group-hover:text-blue-600" title="<?= h($item['name']) ?>"><?= h($item['name']) ?></h3>
+                                    <p class="mt-1 text-xs text-slate-400"><?php if ($item['version']): ?>v<?= h($item['version']) ?> · <?php endif; ?><?= h($item['vendor']) ?></p>
+                                </div>
+                            </div>
+                            <div class="mt-4 max-h-[96px] flex-1">
+                                <p class="line-clamp-3 text-sm leading-6 text-slate-600">
                                     <?= h($item['description'] ?: '暂无应用介绍') ?></p>
                             </div>
                             <div class="mt-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-slate-200 pt-4 text-sm">
