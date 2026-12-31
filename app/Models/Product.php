@@ -301,6 +301,19 @@ class Product extends BaseModel {
         }
     }
 
+    public function bulkUpdateCategory(array $ids, int $categoryId): void {
+        $this->invalidateReadCache();
+        $categoryId = max(0, $categoryId);
+        $now = gmdate('c');
+        foreach ($this->normalizeIds($ids) as $id) {
+            $stmt = $this->db->prepare("UPDATE products SET category_id = :cid, updated_at = :updated_at WHERE id = :id AND deleted_at IS NULL");
+            $stmt->bindValue(':cid', $categoryId, SQLITE3_INTEGER);
+            $stmt->bindValue(':updated_at', $now, SQLITE3_TEXT);
+            $stmt->bindValue(':id', $id, SQLITE3_INTEGER);
+            $stmt->execute();
+        }
+    }
+
     public function bulkSoftDelete(array $ids): void {
         $this->invalidateReadCache();
         foreach ($this->normalizeIds($ids) as $id) {

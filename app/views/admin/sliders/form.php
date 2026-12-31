@@ -125,7 +125,7 @@ $title = $isEdit ? '编辑轮播图' : '新建轮播图';
 
                     <p class="text-sm text-slate-500 mb-4">
                         <i class="fas fa-info-circle mr-1"></i>
-                        拖拽可调整图片顺序，建议图片尺寸：1920 x 600 像素或更大
+                        拖拽可调整图片顺序，默认主题建议图片尺寸：1980 × 900 像素（比例 2.2:1，高分屏推荐 2560 × 1160 WebP）
                     </p>
 
                     <!-- Slider Items Container -->

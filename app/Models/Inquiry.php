@@ -17,10 +17,19 @@ class Inquiry extends BaseModel {
 
     private function listQuery(array $params): array {
         $from = ' FROM inquiries LEFT JOIN products ON products.id = inquiries.product_id';
+        $where = [];
         $bindings = [];
         if (!empty($params['status'])) {
-            $from .= ' WHERE inquiries.status = :status';
-            $bindings[':status'] = $params['status'];
+            $where[] = 'inquiries.status = :status';
+            $bindings[':status'] = (string)$params['status'];
+        }
+        $q = trim((string)($params['q'] ?? ''));
+        if ($q !== '') {
+            $where[] = '(inquiries.name LIKE :q OR inquiries.email LIKE :q OR inquiries.company LIKE :q OR inquiries.phone LIKE :q OR inquiries.message LIKE :q OR COALESCE(products.title, \'\') LIKE :q)';
+            $bindings[':q'] = '%' . $q . '%';
+        }
+        if ($where !== []) {
+            $from .= ' WHERE ' . implode(' AND ', $where);
         }
         return [$from, $bindings];
     }
@@ -60,5 +69,35 @@ class Inquiry extends BaseModel {
         $stmt = $this->db->prepare("DELETE FROM inquiries WHERE id = :id");
         $stmt->bindValue(':id', $id);
         $stmt->execute();
+    }
+
+    public function bulkUpdateStatus(array $ids, string $status): int {
+        if (!in_array($status, ['pending', 'contacted', 'quoted', 'closed'], true)) {
+            return 0;
+        }
+        $count = 0;
+        foreach ($this->normalizeIds($ids) as $id) {
+            $this->updateStatus($id, $status);
+            $count++;
+        }
+        return $count;
+    }
+
+    public function bulkDelete(array $ids): int {
+        $count = 0;
+        foreach ($this->normalizeIds($ids) as $id) {
+            $this->delete($id);
+            $count++;
+        }
+        return $count;
+    }
+
+    private function normalizeIds(array $ids): array {
+        $normalized = [];
+        foreach ($ids as $raw) {
+            $id = (int)$raw;
+            if ($id > 0) $normalized[$id] = $id;
+        }
+        return array_values($normalized);
     }
 }

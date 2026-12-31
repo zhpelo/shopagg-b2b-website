@@ -417,28 +417,67 @@ class SiteController extends BaseController {
 
     public function robots(): void {
         header('Content-Type: text/plain; charset=utf-8');
-        echo "User-agent: *\nAllow: /\nSitemap: " . base_url() . "/sitemap.xml\n";
+        echo "User-agent: *\nAllow: /\nDisallow: /admin/\nSitemap: " . base_url() . "/sitemap.xml\n";
         exit;
     }
 
     public function sitemap(): void {
         header('Content-Type: application/xml; charset=utf-8');
         $db = \App\Core\Database::getInstance();
-        $urls = [base_url() . '/', base_url() . '/products', base_url() . '/cases', base_url() . '/blog', base_url() . '/contact'];
-        
-        $res = $db->query("SELECT slug FROM product_categories WHERE type = 'product'");
-        while ($r = $res->fetchArray(SQLITE3_ASSOC)) $urls[] = base_url() . '/product-category/' . rawurlencode((string)$r['slug']);
-        $res = $db->query("SELECT slug FROM products WHERE status = 'active' AND deleted_at IS NULL");  // 只索引已上架且未删除产品
-        while ($r = $res->fetchArray(SQLITE3_ASSOC)) $urls[] = base_url() . '/product/' . $r['slug'];
-        $res = $db->query("SELECT slug FROM posts WHERE status = 'active' AND post_type = 'case'");
-        while ($r = $res->fetchArray(SQLITE3_ASSOC)) $urls[] = base_url() . '/case/' . $r['slug'];
-        $res = $db->query("SELECT slug FROM posts WHERE status = 'active' AND post_type = 'post'");  // 只索引已发布文章
-        while ($r = $res->fetchArray(SQLITE3_ASSOC)) $urls[] = base_url() . '/blog/' . $r['slug'];
-        $res = $db->query("SELECT slug FROM posts WHERE status = 'active' AND post_type = 'page'");
-        while ($r = $res->fetchArray(SQLITE3_ASSOC)) $urls[] = base_url() . '/page/' . $r['slug'];
+        $base = base_url();
+        $entries = [
+            ['loc' => $base . '/', 'lastmod' => null],
+            ['loc' => $base . '/products', 'lastmod' => null],
+            ['loc' => $base . '/cases', 'lastmod' => null],
+            ['loc' => $base . '/blog', 'lastmod' => null],
+            ['loc' => $base . '/about', 'lastmod' => null],
+            ['loc' => $base . '/contact', 'lastmod' => null],
+        ];
+
+        $formatLastmod = static function (?string $raw): ?string {
+            $raw = trim((string)$raw);
+            if ($raw === '') return null;
+            $ts = strtotime($raw);
+            return $ts !== false ? gmdate('Y-m-d', $ts) : null;
+        };
+
+        $res = $db->query("SELECT slug, updated_at, created_at FROM product_categories WHERE type = 'product' ORDER BY id ASC");
+        while ($r = $res->fetchArray(SQLITE3_ASSOC)) {
+            $entries[] = [
+                'loc' => $base . '/product-category/' . rawurlencode((string)$r['slug']),
+                'lastmod' => $formatLastmod($r['updated_at'] ?? $r['created_at'] ?? null),
+            ];
+        }
+
+        $res = $db->query("SELECT slug, updated_at, created_at FROM products WHERE status = 'active' AND deleted_at IS NULL ORDER BY updated_at DESC, id DESC");
+        while ($r = $res->fetchArray(SQLITE3_ASSOC)) {
+            $entries[] = [
+                'loc' => $base . '/product/' . rawurlencode((string)$r['slug']),
+                'lastmod' => $formatLastmod($r['updated_at'] ?? $r['created_at'] ?? null),
+            ];
+        }
+
+        $postRoutes = ['case' => '/case/', 'post' => '/blog/', 'page' => '/page/'];
+        foreach ($postRoutes as $type => $prefix) {
+            $stmt = $db->prepare("SELECT slug, updated_at, created_at FROM posts WHERE status = 'active' AND post_type = :type ORDER BY updated_at DESC, id DESC");
+            $stmt->bindValue(':type', $type, SQLITE3_TEXT);
+            $res = $stmt->execute();
+            while ($res && ($r = $res->fetchArray(SQLITE3_ASSOC))) {
+                $entries[] = [
+                    'loc' => $base . $prefix . rawurlencode((string)$r['slug']),
+                    'lastmod' => $formatLastmod($r['updated_at'] ?? $r['created_at'] ?? null),
+                ];
+            }
+        }
 
         echo "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n";
-        foreach ($urls as $u) echo "  <url><loc>" . h($u) . "</loc></url>\n";
+        foreach ($entries as $entry) {
+            echo "  <url><loc>" . h($entry['loc']) . "</loc>";
+            if (!empty($entry['lastmod'])) {
+                echo "<lastmod>" . h($entry['lastmod']) . "</lastmod>";
+            }
+            echo "</url>\n";
+        }
         echo "</urlset>";
         exit;
     }

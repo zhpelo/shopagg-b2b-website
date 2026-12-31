@@ -140,6 +140,7 @@ function register_routes(Router $router): void {
     $router->add('GET', '/admin/inquiries/detail', [AdminController::class, 'inquiryDetail']);
     $router->add('POST', '/admin/inquiries/status', [AdminController::class, 'inquiryUpdateStatus']);
     $router->add('POST', '/admin/inquiries/delete', [AdminController::class, 'inquiryDelete']);
+    $router->add('POST', '/admin/inquiries/bulk', [AdminController::class, 'inquiryBulkAction']);
     $router->add('GET', '/admin/inquiries/export', [AdminController::class, 'inquiryExport']);
 
     // 后台：员工

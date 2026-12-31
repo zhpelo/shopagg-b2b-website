@@ -188,6 +188,18 @@ $statusMap = [
                         <i class="fas fa-arrow-down text-xs"></i>
                         批量下架
                     </button>
+                    <div class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-1">
+                        <select name="target_category_id" aria-label="目标分类" class="rounded-lg border-0 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 outline-none focus:ring-2 focus:ring-indigo-100">
+                            <option value="0">未分类</option>
+                            <?php foreach ($categories as $cat): ?>
+                                <option value="<?= (int)$cat['id'] ?>"><?= h($cat['display_name'] ?? $cat['name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <button type="submit" name="bulk_action" value="change_category" data-bulk-action class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50">
+                            <i class="fas fa-folder-open text-[11px]"></i>
+                            批量改分类
+                        </button>
+                    </div>
                     <button type="submit" name="bulk_action" value="delete" data-bulk-action data-confirm-message="确定要将所选产品移入回收站吗？" class="inline-flex items-center gap-2 rounded-xl bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-600 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50">
                         <i class="fas fa-trash-alt text-xs"></i>
                         批量删除

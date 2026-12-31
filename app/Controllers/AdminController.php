@@ -360,6 +360,9 @@ class AdminController extends Controller {
 
         if ($tab === 'general') {
             $_POST['site_currency'] = normalize_currency_code((string)($_POST['site_currency'] ?? ''), 'USD');
+            $_POST['media_auto_webp'] = ($_POST['media_auto_webp'] ?? '0') === '1' ? '1' : '0';
+            $webpQuality = (int)($_POST['media_webp_quality'] ?? 85);
+            $_POST['media_webp_quality'] = (string)max(60, min(95, $webpQuality));
         }
         
         $values = $tab === 'company' ? $this->getCompanyMediaSettings() : [];
@@ -390,7 +393,7 @@ class AdminController extends Controller {
         }
 
         $groups = [
-            'general' => ['site_name', 'site_tagline', 'site_currency', 'site_logo', 'site_favicon', 'seo_title', 'seo_keywords', 'seo_description', 'og_image'],
+            'general' => ['site_name', 'site_tagline', 'site_currency', 'site_logo', 'site_favicon', 'seo_title', 'seo_keywords', 'seo_description', 'og_image', 'media_auto_webp', 'media_webp_quality'],
             'company' => [
                 'company_bio', 'company_profile_image', 'company_business_type', 'company_main_products', 'company_year_established',
                 'company_employees', 'company_address', 'company_plant_area', 'company_registered_capital',
@@ -650,6 +653,17 @@ class AdminController extends Controller {
                 break;
             case 'deactivate':
                 $this->productModel()->bulkUpdateStatus($ids, 'inactive');
+                break;
+            case 'change_category':
+                $targetCategoryId = max(0, (int)($_POST['target_category_id'] ?? 0));
+                if ($targetCategoryId > 0) {
+                    $cat = $this->categoryModel()->getById($targetCategoryId);
+                    if (!$cat || ($cat['type'] ?? '') !== 'product') {
+                        $this->redirect($this->pathWithMessage($this->getProductReturnPath(), 'error', '目标分类不存在'));
+                        return;
+                    }
+                }
+                $this->productModel()->bulkUpdateCategory($ids, $targetCategoryId);
                 break;
             case 'delete':
                 $this->productModel()->bulkSoftDelete($ids);
@@ -1404,13 +1418,22 @@ class AdminController extends Controller {
     }
 
     public function inquiryList(): void {
-        $status = $_GET['status'] ?? '';
-        $pagination = $this->inquiryModel()->getPage(['status' => $status], (int)($_GET['page'] ?? 1), (int)($_GET['per_page'] ?? 20));
+        $status = trim((string)($_GET['status'] ?? ''));
+        if (!in_array($status, ['', 'pending', 'contacted', 'quoted', 'closed'], true)) {
+            $status = '';
+        }
+        $q = trim((string)($_GET['q'] ?? ''));
+        $pagination = $this->inquiryModel()->getPage(
+            ['status' => $status, 'q' => $q],
+            (int)($_GET['page'] ?? 1),
+            (int)($_GET['per_page'] ?? 20)
+        );
         $this->renderAdmin('询单管理', $this->renderView('admin/inquiries', [
             'inquiries' => $pagination['items'],
             'pagination' => $pagination,
             'returnPath' => $this->currentAdminRequestPath(),
-            'current_status' => $status
+            'current_status' => $status,
+            'searchKeyword' => $q,
         ]));
     }
 
@@ -1443,6 +1466,36 @@ class AdminController extends Controller {
             $this->inquiryModel()->delete($id);
         }
         $this->redirect($this->pathWithMessage($this->getListReturnPath('/admin/inquiries'), 'success', '询单已删除'));
+    }
+
+    public function inquiryBulkAction(): void {
+        csrf_check();
+        $ids = $_POST['inquiry_ids'] ?? [];
+        if (!is_array($ids)) {
+            $ids = [$ids];
+        }
+        $action = (string)($_POST['bulk_action'] ?? '');
+        $returnPath = $this->getListReturnPath('/admin/inquiries');
+
+        if ($action === 'delete') {
+            $count = $this->inquiryModel()->bulkDelete($ids);
+            $this->redirect($this->pathWithMessage($returnPath, 'success', "已批量删除 {$count} 条询单"));
+            return;
+        }
+
+        if (in_array($action, ['pending', 'contacted', 'quoted', 'closed'], true)) {
+            $count = $this->inquiryModel()->bulkUpdateStatus($ids, $action);
+            foreach ($ids as $rawId) {
+                $iid = (int)$rawId;
+                if ($iid > 0) {
+                    plugin_event('inquiry.status_changed', ['id' => $iid, 'status' => $action]);
+                }
+            }
+            $this->redirect($this->pathWithMessage($returnPath, 'success', "已批量更新 {$count} 条询单状态"));
+            return;
+        }
+
+        $this->redirect($returnPath);
     }
 
     public function inquiryExport(): void {

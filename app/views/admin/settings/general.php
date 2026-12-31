@@ -108,6 +108,44 @@
                 </div>
             </div>
         </div>
+
+        <div class="card p-8">
+            <div class="section-title">
+                <span class="icon-box primary"><i class="fas fa-bolt"></i></span>
+                媒体上传优化
+            </div>
+            <?php
+            $autoWebpEnabled = ($settings['media_auto_webp'] ?? '0') === '1';
+            $webpQuality = (int)($settings['media_webp_quality'] ?? 85);
+            $webpSupported = function_exists('imagewebp');
+            ?>
+            <div class="space-y-4">
+                <label class="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 transition hover:border-indigo-200">
+                    <input type="hidden" name="media_auto_webp" value="0">
+                    <input type="checkbox" name="media_auto_webp" value="1" <?= $autoWebpEnabled ? 'checked' : '' ?> class="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+                    <div class="min-w-0 flex-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="text-sm font-semibold text-slate-800">上传 JPG / PNG 图片时自动转换为 WebP</span>
+                            <?php if ($webpSupported): ?>
+                                <span class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">GD WebP 已就绪</span>
+                            <?php else: ?>
+                                <span class="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700">当前 PHP 未启用 GD WebP</span>
+                            <?php endif; ?>
+                        </div>
+                        <p class="mt-1 text-xs leading-5 text-slate-500">保持原图像素尺寸不裁切、不缩放，仅在转换为 WebP 后体积更小时替换原文件，可显著加快海外首屏加载速度（GIF、ICO、已为 WebP 的文件原样保留）。</p>
+                    </div>
+                </label>
+
+                <label class="block space-y-2 max-w-xs">
+                    <span class="text-sm font-medium text-slate-700">WebP 压缩质量</span>
+                    <select name="media_webp_quality" class="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100">
+                        <option value="75" <?= $webpQuality === 75 ? 'selected' : '' ?>>75 — 更小体积（极致加载）</option>
+                        <option value="85" <?= $webpQuality === 85 || !in_array($webpQuality, [75, 92], true) ? 'selected' : '' ?>>85 — 推荐均衡（清晰且轻量）</option>
+                        <option value="92" <?= $webpQuality === 92 ? 'selected' : '' ?>>92 — 高画质（适合精细产品大图）</option>
+                    </select>
+                </label>
+            </div>
+        </div>
     </div>
 
     <div class="space-y-6 xl:col-span-4">

@@ -799,6 +799,8 @@ class MediaManager
             return [false, '保存失败'];
         }
 
+        [$targetPath, $filename, $detected] = $this->maybeConvertToWebp($targetPath, $filename, $detected);
+
         // Run image processors before indexing so file size/dimensions stay accurate.
         if (function_exists('plugin_event')) {
             \plugin_event('media.uploaded', [
@@ -823,6 +825,83 @@ class MediaManager
         $item = $this->hydrateMediaRecord($metadata);
         if (function_exists('plugin_filter')) $item = \plugin_filter('media.upload_result', $item, ['path' => $metadata['public_path']]);
         return [true, $item];
+    }
+
+    /**
+     * 当后台开启「上传自动转 WebP」且 PHP GD 支持 imagewebp 时，
+     * 将上传的 JPG / PNG 原尺寸转换为 WebP；仅当转换后文件更小时替换原图。
+     */
+    private function maybeConvertToWebp(string $targetPath, string $filename, array $detected): array
+    {
+        if (($detected['type'] ?? '') !== 'image') {
+            return [$targetPath, $filename, $detected];
+        }
+        $mime = (string)($detected['mime'] ?? '');
+        if (!in_array($mime, ['image/jpeg', 'image/png'], true)) {
+            return [$targetPath, $filename, $detected];
+        }
+        if (!function_exists('imagewebp')) {
+            return [$targetPath, $filename, $detected];
+        }
+
+        try {
+            $settingModel = new \App\Models\Setting();
+            if ((string)$settingModel->get('media_auto_webp', '0') !== '1') {
+                return [$targetPath, $filename, $detected];
+            }
+            $quality = max(60, min(95, (int)$settingModel->get('media_webp_quality', '85')));
+        } catch (\Throwable) {
+            return [$targetPath, $filename, $detected];
+        }
+
+        $image = null;
+        if ($mime === 'image/jpeg' && function_exists('imagecreatefromjpeg')) {
+            $image = @imagecreatefromjpeg($targetPath);
+        } elseif ($mime === 'image/png' && function_exists('imagecreatefrompng')) {
+            $image = @imagecreatefrompng($targetPath);
+            if ($image !== false && $image !== null) {
+                if (function_exists('imagepalettetotruecolor')) {
+                    @imagepalettetotruecolor($image);
+                }
+                @imagealphablending($image, false);
+                @imagesavealpha($image, true);
+            }
+        }
+
+        if ($image === false || $image === null) {
+            return [$targetPath, $filename, $detected];
+        }
+
+        $webpFilename = preg_replace('/\.[^.]+$/', '', $filename) . '.webp';
+        $webpPath = dirname($targetPath) . '/' . $webpFilename;
+        $converted = @imagewebp($image, $webpPath, $quality);
+        unset($image);
+
+        if (!$converted || !is_file($webpPath)) {
+            @unlink($webpPath);
+            return [$targetPath, $filename, $detected];
+        }
+
+        clearstatcache(true, $targetPath);
+        clearstatcache(true, $webpPath);
+        $origSize = (int)(@filesize($targetPath) ?: 0);
+        $webpSize = (int)(@filesize($webpPath) ?: 0);
+
+        if ($webpSize <= 0 || ($origSize > 0 && $webpSize >= $origSize)) {
+            @unlink($webpPath);
+            return [$targetPath, $filename, $detected];
+        }
+
+        @unlink($targetPath);
+        return [
+            $webpPath,
+            $webpFilename,
+            [
+                'type' => 'image',
+                'extension' => 'webp',
+                'mime' => 'image/webp',
+            ],
+        ];
     }
 
     private function detectUploadType(array $file): ?array
